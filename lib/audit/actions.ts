@@ -322,6 +322,7 @@ export const AUDIT_ACTIONS = [
   "iavek.agenda_ia_changed",
   "iavek.lados_do_funil_changed",
   "iavek.lead_passagem",
+  "iavek.passagem_tarefa",
   "iavek.padrao_marcado",
   // ia.vek CRM-439 (0651): a orientação da gerência, o "li e entendi" e a novidade da versão (só ids e contagens).
   "iavek.comunicado_enviado",
