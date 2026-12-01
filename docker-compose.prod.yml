@@ -178,6 +178,7 @@ services:
       # fazia cair no default WEBJS, engine com browser que trava/corrompe a sessão
       # quando o WhatsApp Web atualiza; NOWEB é websocket direto, estável e leve).
       WHATSAPP_DEFAULT_ENGINE: ${WHATSAPP_DEFAULT_ENGINE:-NOWEB}
+      WAHA_NOWEB_WA_VERSION: "2.3000.1056670190"
       WAHA_DASHBOARD_ENABLED: "false"    # nunca expor o dashboard num template público
       # Sem isto o container volta e as sessões ficam STOPPED: o número continua
       # pareado em /app/.sessions, mas nada entra nem sai até alguém clicar
