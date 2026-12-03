@@ -61,12 +61,33 @@ describe("CRM-536: o relógio das 72h é o 'Manter'", () => {
     painel.data = dados(false);
     render(<SeloCronometro72h contactId="c-1" clicavel />, { wrapper });
     expect(screen.getByTestId("selo-cronometro-72h").tagName).toBe("SPAN");
+    // v1.9.68: sem pode_manter, nem o botão visível
+    expect(screen.queryByTestId("botao-manter-ativo")).toBeNull();
   });
 
   it("fora do painel (a Entrada, sem `clicavel`): só leitura, mesmo para quem pode manter", () => {
     painel.data = dados(true);
     render(<SeloCronometro72h contactId="c-1" />, { wrapper });
     expect(screen.getByTestId("selo-cronometro-72h").tagName).toBe("SPAN");
+    // v1.9.68: fora do painel, nada de botão
+    expect(screen.queryByTestId("botao-manter-ativo")).toBeNull();
+  });
+
+  it("v1.9.68: no painel, o botão VISÍVEL 'MANTER ATIVO' (texto literal, sem CSS de caixa alta) abre a MESMA pergunta e chama a MESMA rota", async () => {
+    painel.data = dados(true);
+    render(<SeloCronometro72h contactId="c-1" clicavel />, { wrapper });
+    const botao = screen.getByTestId("botao-manter-ativo");
+    expect(botao.textContent).toBe("MANTER ATIVO");
+    expect(botao.className).not.toMatch(/uppercase/);
+    // o relógio continua clicável
+    expect(screen.getByTestId("selo-cronometro-72h").tagName).toBe("BUTTON");
+    fireEvent.click(botao);
+    expect(post).not.toHaveBeenCalled(); // tocar só abre a pergunta
+    expect(screen.getByText("Manter ativo?")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("confirmar-manter"));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/api/v1/iavek/esteira/manter", { lead_id: "lead-1" }),
+    );
   });
 
   it("v1.9.67: depois de mantido, o relógio diz 'Mantido ativo'", () => {

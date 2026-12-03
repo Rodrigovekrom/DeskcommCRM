@@ -113,6 +113,19 @@ export function SeloCronometro72h({
         <ClockCountdown size={12} aria-hidden />
         {rotulo}
       </button>
+      {/* v1.9.68 (Rodrigo 03/12, Maestro 051220): o botão VISÍVEL "MANTER ATIVO" ao lado do relógio, no painel do lead
+          (só no ramo clicável: há relógio, pode_manter e lead). Abre a MESMA pergunta; o confirmar chama a MESMA rota.
+          O relógio continua clicável. Maiúsculas só no rótulo, texto literal (TEXTOS_MANTER_ATIVO.botao). */}
+      <button
+        type="button"
+        data-testid="botao-manter-ativo"
+        title={t("Segura o lead por mais 72h antes de ir para o follow-up. Pode renovar.")}
+        className="inline-flex h-6 shrink-0 items-center rounded-md border border-border-strong bg-surface px-2 text-[11px] font-semibold text-text hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+        disabled={manter.isPending}
+        onClick={() => setPerguntando(true)}
+      >
+        {t(TEXTOS_MANTER_ATIVO.botao)}
+      </button>
       <AlertDialog open={perguntando} onOpenChange={setPerguntando}>
         <AlertDialogContent>
           <AlertDialogHeader>
