@@ -2,6 +2,8 @@
  * ia.vek v1.9.62 (CRM-497, D4 1A + P1, ponto único em lib/iavek/regras-da-passagem.ts): na LOJA, a pessoa que troca o
  * dono pelo quadro (PATCH /api/v1/leads/:id) também resolve antes as tarefas de pessoa abertas: 409 tarefas_abertas e
  * o handler NÃO roda. Sem tarefa aberta: troca, e as automáticas fecham. Fora da loja, ou sem mudar o dono, nada muda.
+ * v1.9.69 (P1 confirmada pelo Rodrigo, 03/12): o gerente passa SEM bloqueio por tarefa aberta; o sistema cancela as de
+ * pessoa abertas com motivo (fecharAutomaticasDaPassagem com tambemAsDePessoa).
  */
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +16,7 @@ const NOVO = "33333333-3333-4333-8333-333333333333";
 let abertas: unknown[];
 let handler: number;
 let fechadas: string[];
+let opcoesDoFechar: unknown[];
 let loja: boolean;
 
 function mocks() {
@@ -33,7 +36,10 @@ function mocks() {
   }));
   vi.doMock("@/lib/iavek/passagem-servidor", () => ({
     tarefasDePessoaAbertas: async () => abertas,
-    fecharAutomaticasDaPassagem: async (_a: unknown, _o: string, id: string) => void fechadas.push(id),
+    fecharAutomaticasDaPassagem: async (_a: unknown, _o: string, id: string, op?: unknown) => {
+      fechadas.push(id);
+      opcoesDoFechar.push(op);
+    },
   }));
   vi.doMock("@/lib/supabase/admin", () => ({
     createAdminClient: () => ({
@@ -65,20 +71,22 @@ beforeEach(() => {
   abertas = [];
   handler = 0;
   fechadas = [];
+  opcoesDoFechar = [];
   loja = true;
   mocks();
 });
 
-describe("P1: a troca de dono pelo quadro exige as tarefas resolvidas (na loja)", () => {
-  it("com tarefa de pessoa aberta: 409 tarefas_abertas e o handler NÃO roda", async () => {
+describe("P1 (v1.9.69): a troca de dono pelo quadro NÃO trava por tarefa aberta; o sistema cancela as de pessoa (na loja)", () => {
+  it("com tarefa de pessoa aberta: troca (200, o handler roda) e as de pessoa são canceladas junto com as automáticas", async () => {
     abertas = [{ id: "t1", title: "Retornar", assigned_to: EU, due_date: null, status: "pending" }];
     const res = await patch({ owner_user_id: NOVO });
-    expect(res.status).toBe(409);
-    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("tarefas_abertas");
-    expect(handler).toBe(0);
+    expect(res.status).toBe(200);
+    expect(handler).toBe(1);
+    expect(fechadas).toEqual([LEAD]);
+    expect(opcoesDoFechar).toEqual([{ tambemAsDePessoa: true }]);
   });
 
-  it("sem tarefa aberta: troca, e as automáticas fecham", async () => {
+  it("sem tarefa aberta: troca, e as automáticas (e as de pessoa, se houver) fecham", async () => {
     const res = await patch({ owner_user_id: NOVO });
     expect(res.status).toBe(200);
     expect(handler).toBe(1);

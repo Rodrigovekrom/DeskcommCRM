@@ -114,6 +114,13 @@ export const esteiraSettingsSchema = z.strictObject({
   /** Horas úteis de atraso para a 1ª e a 2ª cobrança. */
   escalada_horas: z.number().int().min(1).max(24).optional(),
   escalada_horas_nivel2: z.number().int().min(1).max(72).optional(),
+  /**
+   * ia.vek v1.9.69 (Rodrigo 03/12: "as notificações devem ter apenas nos leads que estão em Parou de responder"; Maestro
+   * 054532): as LIGAÇÕES AUTOMÁTICAS da esteira (criar as L1..L7/quente e COBRAR as vencidas) só para leads nestas etapas.
+   * AUSENTE (o padrão) = como sempre (todas). NÃO desliga a passagem das 72h, as fases do Follow-up, o reengajou nem o
+   * "sem retorno" (a chave `ativa` desligaria tudo isso junto: não serve para parar só as ligações).
+   */
+  ligacoes: z.strictObject({ so_nas_etapas: z.array(uuid).max(50) }).optional(),
 });
 export type EsteiraSettings = z.infer<typeof esteiraSettingsSchema>;
 
@@ -128,6 +135,8 @@ export interface ConfigDaEsteira {
   relatorioSemanal: Destinatario;
   escaladaHoras: number;
   escaladaHorasNivel2: number;
+  /** v1.9.69: as ligações automáticas só nestas etapas; null/ausente = em todas (como sempre). */
+  ligacoesSoNasEtapas?: ReadonlySet<string> | null;
 }
 
 /** Padrões: o horário da Fenômenos, escalada e relatório para gestor (e acima), 2 h e 9 h úteis. */
@@ -140,6 +149,7 @@ export const PADRAO_DA_ESTEIRA: ConfigDaEsteira = {
   relatorioSemanal: { tipo: "papel", papel: "manager" },
   escaladaHoras: 2,
   escaladaHorasNivel2: 9,
+  ligacoesSoNasEtapas: null,
 };
 
 /** Lê `settings.esteira`; valor inválido cai no padrão (nunca derruba quem chama). */
@@ -159,6 +169,7 @@ export function configDaEsteira(settings: unknown): ConfigDaEsteira {
     relatorioSemanal: e.relatorio_semanal ?? PADRAO_DA_ESTEIRA.relatorioSemanal,
     escaladaHoras: e.escalada_horas ?? PADRAO_DA_ESTEIRA.escaladaHoras,
     escaladaHorasNivel2: e.escalada_horas_nivel2 ?? PADRAO_DA_ESTEIRA.escaladaHorasNivel2,
+    ligacoesSoNasEtapas: e.ligacoes ? new Set(e.ligacoes.so_nas_etapas) : null,
   };
 }
 

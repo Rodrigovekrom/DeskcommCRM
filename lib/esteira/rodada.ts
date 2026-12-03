@@ -275,7 +275,12 @@ export async function rodarEsteira(cfg: ConfigDaEsteira, deps: DepsDaEsteira): P
   const prazo = (c: CodigoDeLigacao) => somarHorasUteis(agora, PRAZO_EM_HORAS_UTEIS[c], cfg.horario);
   const compromisso = new Set(entrada.etapas_de_compromisso);
 
+  // v1.9.69 (Rodrigo 03/12): com `ligacoes.so_nas_etapas`, as ligações automáticas só nascem (e só são cobradas) para
+  // leads nessas etapas; o resto da rodada (passagem das 72h, fases do Follow-up, reengajou) segue igual.
+  const soNasEtapas = cfg.ligacoesSoNasEtapas ?? null;
+  const ligaNaEtapa = (stageId: string | null | undefined) => soNasEtapas === null || (stageId != null && soNasEtapas.has(stageId));
   const criar = async (lead: LeadDaEsteira, codigo: CodigoDeLigacao, jaTem: Set<string> | undefined) => {
+    if (!ligaNaEtapa(lead.stage_id)) return;
     if (jaTem?.has(sourceKindDaLigacao(codigo))) return;
     if (await deps.criarLigacao(lead, codigo, prazo(codigo))) {
       resumo.ligacoesCriadas += 1;
@@ -435,6 +440,8 @@ export async function rodarEsteira(cfg: ConfigDaEsteira, deps: DepsDaEsteira): P
   }
 
   // ── 5: cobrança de ligação vencida ──────────────────────────────────────────
+  const etapaDoLead = new Map<string, string>();
+  for (const l of [...todosNaEntrada, ...noFollowup]) etapaDoLead.set(l.id, l.stage_id);
   const vencidas = await deps.ligacoesVencidas(agora);
   const feitas = await deps.cobrancasFeitas(vencidas.map((t) => t.id));
   let n = 0;
@@ -444,6 +451,8 @@ export async function rodarEsteira(cfg: ConfigDaEsteira, deps: DepsDaEsteira): P
     if (++n % 50 === 0) await new Promise<void>((r) => setImmediate(r));
     const ja = feitas.get(t.id) ?? new Set<number>();
     if (ja.has(2)) continue;
+    // v1.9.69: com as ligações restritas a etapas, só se cobra a do lead que está numa delas (lido nas listas desta rodada)
+    if (soNasEtapas !== null && !ligaNaEtapa(etapaDoLead.get(t.lead_id))) continue;
     const atraso = horasUteisEntre(new Date(t.due_date), agora, cfg.horario);
     if (atraso >= cfg.escaladaHorasNivel2 && !ja.has(2)) {
       await deps.cobrar(t, 2, cfg.escaladaNivel2);

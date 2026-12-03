@@ -86,12 +86,12 @@ export async function PATCH(
       ? trocaResponsavel(await funcaoNaOrganizacao(supabase, organizationId, actor.id))
       : undefined;
 
-  // ia.vek v1.9.62 (CRM-497, D4 1A + P1 do Rodrigo): na LOJA, a PESSOA que troca o dono pelo quadro também resolve
-  // antes as tarefas de pessoa abertas do lead (o mesmo 409 da passagem). Só quando o dono MUDA de verdade; o token de
-  // integração e a clínica ficam como antes. O ponto único da regra: lib/iavek/regras-da-passagem.ts.
+  // ia.vek v1.9.62 (CRM-497, D4 1A + P1 do Rodrigo): na LOJA, a PESSOA que troca o dono pelo quadro. Só quando o dono
+  // MUDA de verdade; o token de integração e a clínica ficam como antes. O ponto único da regra:
+  // lib/iavek/regras-da-passagem.ts. v1.9.69 (P1 confirmada 03/12): NÃO pede mais as tarefas resolvidas antes (o 409 só
+  // volta se a regra voltar); depois da troca, o sistema CANCELA as de pessoa abertas, com motivo.
   let passouPeloQuadro = false;
   if (
-    REGRAS_DA_PASSAGEM.trocaPeloQuadroExigeTarefasResolvidas &&
     authz.via === "session" &&
     actor.type === "user" &&
     "owner_user_id" in input
@@ -105,7 +105,9 @@ export async function PATCH(
     const loja = ehLojaDeCarros(perfil) && !perfil.modo_agendamento;
     const donoAtual = (atual as { owner_user_id: string | null } | null)?.owner_user_id ?? null;
     if (loja && atual && (input as { owner_user_id?: string | null }).owner_user_id !== donoAtual) {
-      const abertas = await tarefasDePessoaAbertas(admin, organizationId, leadId);
+      const abertas = REGRAS_DA_PASSAGEM.trocaPeloQuadroExigeTarefasResolvidas
+        ? await tarefasDePessoaAbertas(admin, organizationId, leadId)
+        : [];
       if (abertas.length > 0) {
         return fail("tarefas_abertas", traduzir("Antes de passar o lead, resolva as tarefas abertas dele.", idioma ?? "pt-BR"), 409, {
           requestId,
@@ -129,8 +131,12 @@ export async function PATCH(
       leadId,
       input,
     );
-    // v1.9.62 (D4): passou de mãos, as automáticas abertas fecham ('passou_o_lead')
-    if (passouPeloQuadro) await fecharAutomaticasDaPassagem(createAdminClient(), organizationId, leadId);
+    // v1.9.62 (D4): passou de mãos, as automáticas abertas fecham ('passou_o_lead'); v1.9.69 (P1): as de pessoa também,
+    // canceladas com motivo ('passagem_sem_revisao')
+    if (passouPeloQuadro)
+      await fecharAutomaticasDaPassagem(createAdminClient(), organizationId, leadId, {
+        tambemAsDePessoa: REGRAS_DA_PASSAGEM.trocaPeloQuadroCancelaAsDePessoa,
+      });
     return ok(updated, { requestId });
   } catch (err) {
     if (err instanceof ApiError) {

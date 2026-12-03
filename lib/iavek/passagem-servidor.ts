@@ -150,13 +150,20 @@ export async function passarLeadNumaTransacao(
  * com o motivo 'passou_o_lead': o novo dono recebe o lead limpo, e a régua do funil cria as dela. Nunca derruba a
  * passagem (o lead já passou): erro vai ao log.
  */
-export async function fecharAutomaticasDaPassagem(admin: SupabaseClient, orgId: string, leadId: string): Promise<void> {
+export async function fecharAutomaticasDaPassagem(
+  admin: SupabaseClient,
+  orgId: string,
+  leadId: string,
+  opcoes: { tambemAsDePessoa?: boolean } = {},
+): Promise<void> {
   try {
+    // v1.9.69 (P1 do Rodrigo): com `tambemAsDePessoa`, as de PESSOA abertas também são canceladas, com o motivo da
+    // passagem sem revisão (a troca de dono pelo quadro, que não pede mais as tarefas resolvidas antes).
     const { error } = await admin.rpc("fn_iavek_tarefas_da_passagem" as never, {
       p_org: orgId,
       p_lead: leadId,
       p_motivo_automaticas: MOTIVO_DA_PASSAGEM,
-      p_motivo_de_pessoa: null,
+      p_motivo_de_pessoa: opcoes.tambemAsDePessoa ? MOTIVO_SEM_REVISAO : null,
     } as never);
     if (error) throw new Error(error.message);
   } catch (e) {

@@ -521,3 +521,67 @@ describe("v1.9.59.2: quem já tem lead aberto no Follow-up não ganha outro clon
     expect(log.passados).toEqual(["semcontato"]);
   });
 });
+
+describe("v1.9.69: as ligações automáticas SÓ nas etapas escolhidas (Rodrigo 03/12)", () => {
+  const PAROU = "00000000-0000-4000-8000-000000000103";
+  const so = (...etapas: string[]): ConfigDaEsteira => ({ ...cfg, ligacoesSoNasEtapas: new Set(etapas) });
+
+  it("a config: ausente = em todas (null); presente = o conjunto; a chave NÃO liga nem desliga a esteira", () => {
+    const base = { ativa: true, entrada: { pipeline_id: E }, followup: { pipeline_id: F, fases: [{ ate_dia: 10, etapa_id: F3 }], etapa_reengajou: VOLTOU } };
+    expect(configDaEsteira({ esteira: base }).ligacoesSoNasEtapas).toBeNull();
+    const c = configDaEsteira({ esteira: { ...base, ligacoes: { so_nas_etapas: [PAROU] } } });
+    expect([...(c.ligacoesSoNasEtapas ?? [])]).toEqual([PAROU]);
+    expect(c.funis).not.toBeNull();
+    expect(configDaEsteira({ esteira: { ...base, ativa: false, ligacoes: { so_nas_etapas: [PAROU] } } }).funis).toBeNull();
+  });
+
+  it("a passagem das 72h ACONTECE igual, mas a L3 do clone não nasce (o clone não está em 'Parou de responder')", async () => {
+    const { deps, log } = montar({ entrada: [lead({ id: "velho", created_at: ha(73 * HORA) })] });
+    const r = await rodarEsteira(so(PAROU), deps);
+    expect(log.passados).toEqual(["velho"]);
+    expect(r.passados).toBe(1);
+    expect(log.criadas).toEqual([]);
+  });
+
+  it("as fases do Follow-up andam igual, sem a ligação do dia; o reengajou segue, sem a 'quente'", async () => {
+    const { deps, log } = montar({
+      followup: [
+        lead({ id: "d12", stage_id: F3, inicio: ha(11 * DIA), created_at: ha(8 * DIA) }),
+        lead({ id: "r", stage_id: F3, inicio: ha(12 * DIA), created_at: ha(9 * DIA) }),
+      ],
+      falou: ["r"],
+    });
+    await rodarEsteira(so(PAROU), deps);
+    expect(log.movidos).toEqual([["d12", F11], ["r", VOLTOU]]);
+    expect(log.reengajos).toEqual(["r"]);
+    expect(log.criadas).toEqual([]);
+  });
+
+  it("o lead EM 'Parou de responder' segue com as ligações (L1 depois do handoff)", async () => {
+    const { deps, log } = montar({
+      entrada: [lead({ id: "p", stage_id: PAROU, created_at: ha(3 * HORA) })],
+      handoff: ["p"],
+    });
+    await rodarEsteira(so(PAROU), deps);
+    expect(log.criadas.map(([id, c]) => [id, c])).toEqual([["p", "L1"]]);
+  });
+
+  it("a cobrança das vencidas só vale para lead numa das etapas (lido nas listas da rodada)", async () => {
+    const sp = (dia: number, h: string) => instanteLocal(2026, 10, dia, h, "America/Sao_Paulo");
+    const t = (id: string, leadId: string): LigacaoPendente => ({
+      id, lead_id: leadId, contact_id: null, title: "Ligar", due_date: sp(15, "10:00").toISOString(), assigned_to: null,
+    });
+    const { deps, log } = montar({
+      entrada: [lead({ id: "p", stage_id: PAROU }), lead({ id: "n", stage_id: NOVO })],
+      vencidas: [t("tp", "p"), t("tn", "n"), t("fora", "lead-de-outro-funil")],
+    });
+    await rodarEsteira(so(PAROU), deps);
+    expect(log.cobrancas).toEqual([["tp", 2, "admin"]]);
+  });
+
+  it("sem a chave (o padrão de hoje): tudo como sempre", async () => {
+    const { deps, log } = montar({ entrada: [lead({ id: "velho", created_at: ha(73 * HORA) })] });
+    await rodarEsteira(cfg, deps);
+    expect(log.criadas.map(([id, c]) => [id, c])).toEqual([["velho-fu", "L3"]]);
+  });
+});
