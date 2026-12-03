@@ -63,7 +63,22 @@ export function quandoFalou(
   return `${ddmm} ${hora}`;
 }
 
-export function CorpoDoCartaoIavek({ lead, pipelineId, nomeDaEtapa }: { lead: Lead; pipelineId: string; nomeDaEtapa?: string | null }) {
+/**
+ * v1.9.68 (cartão D1b): com `noOlhinho`, este corpo é o CONTEÚDO do olhinho do cartão compacto — a organização do lead
+ * sem o "Mover para a coluna" (que virou o botão MOVER lateral) e sem o botão grande da conversa (que virou o botão
+ * "Conversa" da 2ª linha do cartão). Sem a prop, o corpo de sempre.
+ */
+export function CorpoDoCartaoIavek({
+  lead,
+  pipelineId,
+  nomeDaEtapa,
+  noOlhinho = false,
+}: {
+  lead: Lead;
+  pipelineId: string;
+  nomeDaEtapa?: string | null;
+  noOlhinho?: boolean;
+}) {
   const t = useT();
   const idioma = useTagDeIdioma();
   const abrirNoQuadro = useContext(ConversaNoQuadroContext);
@@ -126,7 +141,8 @@ export function CorpoDoCartaoIavek({ lead, pipelineId, nomeDaEtapa }: { lead: Le
         </p>
       )}
       {lojaDeCarros && <SeloCarroIndisponivel valor={campos.carro_interesse} status={lead.status} />}
-      <MoverParaColuna lead={lead} />
+      {!noOlhinho && <MoverParaColuna lead={lead} />}
+      {!noOlhinho && (
       <button
         type="button"
         disabled={!podeAbrir || !abrirNoQuadro}
@@ -157,6 +173,7 @@ export function CorpoDoCartaoIavek({ lead, pipelineId, nomeDaEtapa }: { lead: Le
           </span>
         )}
       </button>
+      )}
     </div>
   );
 }

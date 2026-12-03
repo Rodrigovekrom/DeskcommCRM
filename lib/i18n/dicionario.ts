@@ -15581,6 +15581,13 @@ export const DICIONARIO: Traducoes = {
   // ─── ia.vek CRM-536: o relógio das 72h é o "Manter"; v1.9.67: o nome é "MANTER ATIVO" (lib/iavek/manter-ativo.ts) ───
   "Toque para manter ativo.": { es: "Toca para mantener activo." },
   "Manter ativo?": { es: "¿Mantener activo?" },
+  // ─── ia.vek v1.9.68: o cartão compacto (D1b) — components/iavek/CartaoCompactoIavek.tsx ───
+  "Ver a organização do lead": { es: "Ver la organización del lead" },
+  "Última mensagem": { es: "Último mensaje" },
+  "Abrir o lead completo ›": { es: "Abrir el lead completo ›" },
+  "Começar": { es: "Empezar" },
+  "toque fora para fechar": { es: "toca fuera para cerrar" },
+  "MOVER": { es: "MOVER" },
 };
 
 /**

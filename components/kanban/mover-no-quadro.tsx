@@ -25,8 +25,12 @@ export const MoverNoQuadroContext = createContext<{
   congelar: (sim: boolean) => void;
 } | null>(null);
 
-/** ia.vek v1.9.18: "Mover para a coluna:", a alternativa segura ao arrasto. */
-export function MoverParaColuna({ lead }: { lead: Lead }) {
+/**
+ * ia.vek v1.9.18: "Mover para a coluna:", a alternativa segura ao arrasto.
+ * v1.9.68 (cartão D1b, Rodrigo 03/12): `lateral` = o MESMO menu, com o botão em pé na lateral do cartão compacto
+ * ("MOVER"); tocar/clicar abre a lista das colunas REAIS do funil (as do contexto do quadro); arrastar continua.
+ */
+export function MoverParaColuna({ lead, lateral = false }: { lead: Lead; lateral?: boolean }) {
   const t = useT();
   const ctx = useContext(MoverNoQuadroContext);
   const [aberto, setAberto] = useState(false);
@@ -36,7 +40,7 @@ export function MoverParaColuna({ lead }: { lead: Lead }) {
     // O menu abre em portal, mas o evento do React sobe pela árvore dos componentes: sem
     // parar o clique e a tecla aqui, escolher uma coluna também abria o dossiê do cartão.
     <div
-      className="flex justify-end"
+      className={lateral ? "flex shrink-0 self-stretch" : "flex justify-end"}
       onClick={parar}
       onKeyDown={parar}
       onPointerDown={parar}
@@ -51,16 +55,33 @@ export function MoverParaColuna({ lead }: { lead: Lead }) {
         }}
       >
         <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-11 px-2 text-xs md:h-7"
-            onClick={parar}
-            data-testid="mover-para-coluna"
-          >
-            {t("Mover para a coluna:")}
-          </Button>
+          {lateral ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={t("Mover para a coluna:")}
+              title={t("Mover para a coluna:")}
+              className="h-auto min-h-11 w-7 flex-col gap-1 self-stretch px-0 py-1.5 text-[9px] font-bold tracking-widest text-primary"
+              onClick={parar}
+              data-testid="mover-para-coluna"
+              data-lateral="true"
+            >
+              <span aria-hidden>↕</span>
+              <span className="[writing-mode:vertical-rl] rotate-180">{t("MOVER")}</span>
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-11 px-2 text-xs md:h-7"
+              onClick={parar}
+              data-testid="mover-para-coluna"
+            >
+              {t("Mover para a coluna:")}
+            </Button>
+          )}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="max-h-80 w-72 overflow-y-auto">
           {ctx.colunas.map((c) => (

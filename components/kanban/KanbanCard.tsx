@@ -14,7 +14,8 @@ import { ScoreSlot } from "./ScoreSlot";
 import { OwnerBadge } from "./OwnerBadge";
 import { ContatoNoCard } from "./ContatoNoCard";
 import { DadosDaCompraNoCard } from "@/components/iavek/DadosDaCompraNoCard";
-import { CartaoIavekContext, CorpoDoCartaoIavek, rotuloDoResponsavel } from "@/components/iavek/CartaoIavek";
+import { CartaoIavekContext } from "@/components/iavek/CartaoIavek";
+import { CartaoCompactoIavek } from "@/components/iavek/CartaoCompactoIavek";
 
 /** Os dois gestos de seleção que o card sabe relatar. */
 export type GestoDeSelecao = "alterna" | "intervalo";
@@ -142,7 +143,8 @@ export function KanbanCard({
           title={card.tags.length > 0 ? `Tags: ${card.tags.join(", ")}` : undefined}
           className={cn(
             "group relative overflow-hidden rounded-md border border-border bg-surface",
-            "py-2.5 pl-3 pr-3 shadow-xs transition-colors",
+            // v1.9.68: no cartão compacto, o MOVER lateral encosta na borda direita
+            cartaoIavek ? "py-2.5 pl-3 pr-1.5 shadow-xs transition-colors" : "py-2.5 pl-3 pr-3 shadow-xs transition-colors",
             "hover:border-border-strong",
             snapshot.isDragging && "rotate-1 shadow-md ring-1 ring-accent/40",
             isSelected && "ring-2 ring-accent",
@@ -173,6 +175,21 @@ export function KanbanCard({
             )}
           />
 
+          {/* ia.vek v1.9.68 (D1b, Rodrigo 03/12): nos quadros do ia.vek, o CARTÃO COMPACTO (2 linhas + olhinho + MOVER
+              lateral). A organização do lead foi para o olhinho; nada se perdeu. Fora deles, o card de sempre. */}
+          {cartaoIavek ? (
+            <CartaoCompactoIavek
+              card={card}
+              lead={lead}
+              pipelineId={pipelineId}
+              isSelected={isSelected}
+              isSelecting={isSelecting}
+              onSelect={onSelect}
+              decidirClique={decidirClique}
+              onOpen={onOpen}
+            />
+          ) : (
+          <>
           {/* ① identidade — altura FIXA de 2 linhas, com ou sem texto longo. */}
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 flex-1 items-start gap-1.5">
@@ -236,21 +253,11 @@ export function KanbanCard({
                 >
                   {card.title}
                 </button>
-                {cartaoIavek && (
-                  <span className="font-normal text-text-muted" data-testid="responsavel-no-cartao">
-                    {" — "}
-                    {rotuloDoResponsavel(card.owner, t)}
-                  </span>
-                )}
               </h3>
             </div>
             <KanbanCardActions lead={lead} pipelineId={pipelineId} />
           </div>
 
-          {cartaoIavek ? (
-            <CorpoDoCartaoIavek lead={lead} pipelineId={pipelineId} nomeDaEtapa={card.stageName} />
-          ) : (
-          <>
           {/* ② valor — altura reservada mesmo sem valor, senão o card encolhe. */}
           <p
             className={cn(
