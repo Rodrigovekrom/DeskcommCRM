@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { chaveDoPainelIavek, usePainelIavek } from "@/hooks/iavek/usePainelIavek";
 import { apiClient } from "@/lib/api/client";
+import { TEXTOS_MANTER_ATIVO } from "@/lib/iavek/manter-ativo";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 
 /**
@@ -32,7 +33,7 @@ export function BotaoManterEmNegociacao({ contactId }: { contactId: string | nul
       data-testid="manter-em-negociacao"
       title={t("Segura o lead por mais 72h antes de ir para o follow-up. Pode renovar.")}
     >
-      {t("Manter em negociação")}
+      {t(TEXTOS_MANTER_ATIVO.botao)}
     </Button>
   );
 }

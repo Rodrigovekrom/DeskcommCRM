@@ -47,7 +47,10 @@ describe("CRM-536: o relógio das 72h é o 'Manter'", () => {
     expect(selo.tagName).toBe("BUTTON");
     fireEvent.click(selo);
     expect(post).not.toHaveBeenCalled(); // tocar só abre a pergunta
-    expect(screen.getByText("Manter por mais 72h?")).toBeTruthy();
+    // v1.9.67 (Rodrigo 03/12): "MANTER ATIVO" no botão, "Manter ativo?" na pergunta (só o nome; o tempo e a rota não mudam)
+    expect(screen.getByText("Manter ativo?")).toBeTruthy();
+    expect(screen.getByTestId("confirmar-manter").textContent).toBe("MANTER ATIVO");
+    expect(selo.getAttribute("title")).toContain("Toque para manter ativo.");
     fireEvent.click(screen.getByTestId("confirmar-manter"));
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/api/v1/iavek/esteira/manter", { lead_id: "lead-1" }),
@@ -64,6 +67,12 @@ describe("CRM-536: o relógio das 72h é o 'Manter'", () => {
     painel.data = dados(true);
     render(<SeloCronometro72h contactId="c-1" />, { wrapper });
     expect(screen.getByTestId("selo-cronometro-72h").tagName).toBe("SPAN");
+  });
+
+  it("v1.9.67: depois de mantido, o relógio diz 'Mantido ativo'", () => {
+    painel.data = { ...dados(true), cronometro: { ...dados(true).cronometro, mantido_ate: fimEm() } };
+    render(<SeloCronometro72h contactId="c-1" clicavel />, { wrapper });
+    expect(screen.getByTestId("selo-cronometro-72h").textContent).toMatch(/^Mantido ativo: /);
   });
 
   it("sem o cronômetro (o lead fora das 72h), nada aparece", () => {

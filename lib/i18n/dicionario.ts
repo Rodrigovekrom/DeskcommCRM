@@ -12031,7 +12031,7 @@ export const DICIONARIO: Traducoes = {
   "Carro do anúncio": { es: "Coche del anuncio" },
   "Carros anunciados (30 dias)": { es: "Coches anunciados (30 días)" },
   "Nenhum lead com carro do anúncio nos últimos 30 dias.": { es: "Ningún lead con coche del anuncio en los últimos 30 días." },
-  "Manter em negociação": { es: "Mantener en negociación" },
+  "MANTER ATIVO": { es: "MANTENER ACTIVO" },
   "Buscar por nome": { es: "Buscar por nombre" },
   "Buscar responsável por nome": { es: "Buscar responsable por nombre" },
   "Ninguém com esse nome.": { es: "Nadie con ese nombre." },
@@ -12059,7 +12059,7 @@ export const DICIONARIO: Traducoes = {
   "Só o guardião, o gerente e o admin trocam o responsável.": { es: "Solo el guardián, el gerente y el admin cambian el responsable." },
   "Segura o lead por mais 72h antes de ir para o follow-up. Pode renovar.": { es: "Retiene el lead 72h más antes de pasar al seguimiento. Se puede renovar." },
   "Cliente respondeu: {tempo}": { es: "El cliente respondió: {tempo}" },
-  "Mantido em negociação: {tempo}": { es: "Mantenido en negociación: {tempo}" },
+  "Mantido ativo: {tempo}": { es: "Mantenido activo: {tempo}" },
   "Só o dono do lead, o guardião, o gerente ou o admin mantêm em negociação.": { es: "Solo el dueño del lead, el guardián, el gerente o el admin lo mantienen en negociación." },
   "Este lead não está nas 72h.": { es: "Este lead no está en las 72h." },
   "Pediram ajuda: {nome} é seu agora.": { es: "Pidieron ayuda: {nome} ahora es tuyo." },
@@ -15578,9 +15578,9 @@ export const DICIONARIO: Traducoes = {
   "Enviar um teste": { es: "Enviar una prueba" },
   // ─── ia.vek CRM-539: a conversa segue na última mensagem ───
   "Ir para a mais recente": { es: "Ir al más reciente" },
-  // ─── ia.vek CRM-536: o relógio das 72h é o "Manter" ───
-  "Toque para manter por mais {horas}h.": { es: "Toca para mantener {horas}h más." },
-  "Manter por mais {horas}h?": { es: "¿Mantener {horas}h más?" },
+  // ─── ia.vek CRM-536: o relógio das 72h é o "Manter"; v1.9.67: o nome é "MANTER ATIVO" (lib/iavek/manter-ativo.ts) ───
+  "Toque para manter ativo.": { es: "Toca para mantener activo." },
+  "Manter ativo?": { es: "¿Mantener activo?" },
 };
 
 /**

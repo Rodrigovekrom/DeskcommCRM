@@ -17,6 +17,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { chaveDoPainelIavek, usePainelIavek } from "@/hooks/iavek/usePainelIavek";
 import { apiClient } from "@/lib/api/client";
 import { corDoCronometro, textoDoRestante } from "@/lib/iavek/cronometro-72h";
+import { TEXTOS_MANTER_ATIVO } from "@/lib/iavek/manter-ativo";
 import { ClockCountdown } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 
@@ -70,7 +71,7 @@ export function SeloCronometro72h({
   const rotulo = vencido
     ? t("72h vencidas há {tempo}").replace("{tempo}", texto)
     : cronometro.mantido_ate
-      ? t("Mantido em negociação: {tempo}").replace("{tempo}", texto)
+      ? t(TEXTOS_MANTER_ATIVO.mantido).replace("{tempo}", texto)
       : cronometro.respondeu_em
         ? t("Cliente respondeu: {tempo}").replace("{tempo}", texto)
         : t("{tempo} para agendar").replace("{tempo}", texto);
@@ -101,7 +102,7 @@ export function SeloCronometro72h({
         data-testid="selo-cronometro-72h"
         data-cor={cor}
         data-clicavel="true"
-        title={`${prazo}. ${t("Toque para manter por mais {horas}h.").replace("{horas}", String(cronometro.horas))}`}
+        title={`${prazo}. ${t(TEXTOS_MANTER_ATIVO.dica)}`}
         className={cn(
           classes,
           "cursor-pointer hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden",
@@ -116,7 +117,7 @@ export function SeloCronometro72h({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {t("Manter por mais {horas}h?").replace("{horas}", String(cronometro.horas))}
+              {t(TEXTOS_MANTER_ATIVO.pergunta)}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {t("Segura o lead por mais 72h antes de ir para o follow-up. Pode renovar.")}
@@ -125,7 +126,7 @@ export function SeloCronometro72h({
           <AlertDialogFooter>
             <AlertDialogCancel>{t("Cancelar")}</AlertDialogCancel>
             <AlertDialogAction data-testid="confirmar-manter" onClick={() => manter.mutate(leadId)}>
-              {t("Manter")}
+              {t(TEXTOS_MANTER_ATIVO.botao)}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
