@@ -152,8 +152,10 @@ describe("v1.9.68: o cartão compacto (D1b)", () => {
       "Aguardando atendimento",
       "Perdido",
     ]);
-    expect(itens[0].getAttribute("data-disabled")).not.toBeNull();
-    await userEvent.click(itens[1]);
+    const [atual, aguardando] = itens;
+    expect(atual?.getAttribute("data-disabled")).not.toBeNull();
+    if (!aguardando) throw new Error("a 2ª coluna do menu não apareceu");
+    await userEvent.click(aguardando);
     await waitFor(() => expect(mover).toHaveBeenCalledWith(LEAD, "e-aguardando"));
     expect(dossie).not.toHaveBeenCalled();
   });
