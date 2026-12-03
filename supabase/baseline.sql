@@ -50930,6 +50930,216 @@ create trigger trg_iavek_avisa_resposta_de_outro
   when (new.direction = 'outbound' and new.sent_via::text = 'user' and new.sent_by_user_id is not null)
   execute function public.fn_iavek_avisa_resposta_de_outro();
 
+-- ---- ia.vek: um cartão só (migration 0647, v1.9.62, CRM-497) ----
+-- Ver o cabeçalho de supabase/migrations/20261121180000_0647_iavek_cartao_unico.sql.
+alter table public.crm_leads add column if not exists esteira_passou_em timestamptz;
+comment on column public.crm_leads.esteira_passou_em is
+  'ia.vek v1.9.62 (0647, CRM-497): quando o lead passou da entrada ao Follow-up por vencer as 72h (o mesmo lead, sem clone). Uma 2ª passagem regrava; a anterior fica em source_metadata.passagem e na linha do tempo.';
+
+-- 2. o evento: o mesmo corpo vigente (baseline, a versão do dono agente), com o sinal administrativo na frente.
+create or replace function public.fn_emit_event_on_lead_change() returns trigger
+    language plpgsql
+    set search_path to 'public', 'pg_temp'
+    as $$
+begin
+  if tg_op = 'INSERT' then
+    return new;
+  end if;
+
+  -- ia.vek 0647 (CRM-497): a mudança ADMINISTRATIVA (o roteiro de dado, com SET LOCAL) não é um fato de negócio novo.
+  if coalesce(current_setting('iavek.mudanca_administrativa', true), '') = 'sim' then
+    return new;
+  end if;
+
+  if new.status is distinct from old.status then
+    if new.status = 'won' then
+      perform public.fn_log_event(new.organization_id, 'lead.won',
+        jsonb_build_object('lead_id', new.id, 'value_cents', new.value_cents));
+    elsif new.status = 'lost' then
+      perform public.fn_log_event(new.organization_id, 'lead.lost',
+        jsonb_build_object('lead_id', new.id, 'lost_reason', new.lost_reason));
+    elsif new.status = 'open' then
+      perform public.fn_log_event(new.organization_id, 'lead.reopened',
+        jsonb_build_object('lead_id', new.id));
+    end if;
+  end if;
+
+  if new.owner_user_id is distinct from old.owner_user_id
+     or new.owner_agent_id is distinct from old.owner_agent_id then
+    perform public.fn_log_event(new.organization_id, 'lead.assigned',
+      jsonb_build_object(
+        'lead_id', new.id,
+        'from_user_id', old.owner_user_id, 'to_user_id', new.owner_user_id,
+        'from_agent_id', old.owner_agent_id, 'to_agent_id', new.owner_agent_id,
+        'owner_kind', new.owner_kind));
+  end if;
+
+  return new;
+end$$;
+
+-- 3. os avisos: a 0638 inteira, mais o sinal e a troca de funil.
+CREATE OR REPLACE FUNCTION public.fn_iavek_notifica_mudanca_do_lead()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_ator uuid := auth.uid();
+  v_etapa_de text;
+  v_etapa_para text;
+  v_passagem boolean;
+begin
+  -- ia.vek 0647 (CRM-497): a mudança ADMINISTRATIVA (o roteiro de dado) não avisa ninguém.
+  if coalesce(current_setting('iavek.mudanca_administrativa', true), '') = 'sim' then
+    return null;
+  end if;
+  -- Lead passado para alguém (que não foi quem passou para si mesmo).
+  -- ia.vek v1.9.52.3 (0638): a PASSAGEM ao Follow-up fecha o original como 'moved_to_another_pipeline'. Isso não é
+  -- perda (o Meus números já exclui) nem lead novo para trabalhar: o original fechado que muda de dono não avisa
+  -- 'lead_passado' (o aviso vem do CLONE, que é o lead de verdade).
+  v_passagem := coalesce(new.status = 'lost' and new.lost_reason = 'moved_to_another_pipeline', false);
+  if new.owner_user_id is not null
+     and new.owner_user_id is distinct from old.owner_user_id
+     and new.owner_user_id is distinct from v_ator
+     and not v_passagem
+  then
+    insert into public.notificacoes (organization_id, user_id, tipo, lead_id, ator_user_id)
+    values (new.organization_id, new.owner_user_id, 'lead_passado', new.id, v_ator);
+  end if;
+
+  -- O guardião fica sabendo do que acontece com o lead que ele guarda (menos
+  -- do que ele mesmo fez).
+  if new.sdr_user_id is not null and new.sdr_user_id is distinct from v_ator then
+    -- (0638) e a passagem NÃO avisa 'guardiao_perda' ao guardião (era ~1 aviso falso por passagem: 168 em 7 dias).
+    if new.status is distinct from old.status and new.status in ('won', 'lost') and not v_passagem then
+      insert into public.notificacoes (organization_id, user_id, tipo, lead_id, ator_user_id, dados)
+      values (
+        new.organization_id, new.sdr_user_id,
+        case when new.status = 'won' then 'guardiao_ganho' else 'guardiao_perda' end,
+        new.id, v_ator,
+        case when new.status = 'lost' and new.lost_reason is not null
+             then jsonb_build_object('motivo', new.lost_reason)
+             else '{}'::jsonb end
+      );
+    -- (0647) a troca de FUNIL é a passagem da esteira (ida ao Follow-up ou volta à entrada), não um avanço de etapa.
+    elsif new.stage_id is distinct from old.stage_id and new.status = 'open'
+          and new.pipeline_id is not distinct from old.pipeline_id
+          -- (0648, Lupa 202834) a ida à coluna de entrada do vendedor (o gatilho da 0648 marca a chave LOCAL iavek.pa_<lead>
+          -- antes deste AFTER) é parte da passagem: o 'lead_passado' já avisa; nada de 'guardiao_etapa' a mais
+          and nullif(current_setting('iavek.pa_' || replace(new.id::text, '-', ''), true), '') is null then
+      select name into v_etapa_de from public.crm_stages where id = old.stage_id;
+      select name into v_etapa_para from public.crm_stages where id = new.stage_id;
+      insert into public.notificacoes (organization_id, user_id, tipo, lead_id, ator_user_id, dados)
+      values (
+        new.organization_id, new.sdr_user_id, 'guardiao_etapa', new.id, v_ator,
+        jsonb_build_object('de', v_etapa_de, 'para', v_etapa_para)
+      );
+    end if;
+  end if;
+  return null;
+end;
+$function$;
+
+-- 4. (D4 4A) a tarefa só dá acesso ao contato enquanto ABERTA. O resto é a 0635 (a versão vigente) igual.
+create or replace function public.fn_iavek_contatos_do_vendedor()
+returns setof uuid
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  return query
+    select l.contact_id from public.crm_leads l
+     where l.owner_user_id = auth.uid() and l.contact_id is not null
+    union
+    select c.contact_id from public.conversations c
+     where c.assigned_to_user_id = auth.uid() and c.contact_id is not null
+    union
+    select a.contact_id from public.calendar_appointments a
+     where a.owner_user_id = auth.uid() and a.contact_id is not null
+    union
+    select t.contact_id from public.crm_tasks t
+     where t.assigned_to = auth.uid() and t.contact_id is not null
+       and t.status in ('pending', 'in_progress')  -- ia.vek 0647 (D4 4A): só a tarefa ABERTA
+    union
+    select k.id from public.contacts k
+     where k.created_by_user_id = auth.uid()
+    union
+    select f.contato_id from public.fn_iavek_contatos_do_followup() f;
+end;
+$$;
+
+-- 5. (D4 1A/3A, desenho v6) as tarefas na PASSAGEM, numa função só do servidor: cancela as AUTOMÁTICAS abertas do lead
+--    (a régua da esteira: ligacao:L1..L7 e ligacao:quente) com p_motivo_automaticas e, se p_motivo_de_pessoa vier, TODAS
+--    as outras abertas (as de pessoa) com ele. Cada uma ganha a linha 'task_cancelled' (o mesmo formato da 0640).
+--    Nenhuma tarefa é reatribuída: o novo dono recebe o lead limpo. Devolve {automaticas, de_pessoa}.
+-- (Lupa 203241) a assinatura de 4 argumentos de um ensaio anterior sai antes: sem ela, a nova seria uma 2ª versão ao lado
+-- e a chamada de 4 argumentos (a 0650) ficaria ambígua.
+drop function if exists public.fn_iavek_tarefas_da_passagem(uuid, uuid, text, text);
+create or replace function public.fn_iavek_tarefas_da_passagem(
+  p_org uuid,
+  p_lead uuid,
+  p_motivo_automaticas text,
+  p_motivo_de_pessoa text default null,
+  -- (P3 do Rodrigo, ponto único em lib/iavek/regras-da-passagem.ts) os source_kind de pessoa que NÃO são cancelados e
+  -- seguem com o novo dono (ex.: as promessas da IA ao cliente). Vazio (hoje) = todas as de pessoa são canceladas.
+  p_preservar text[] default '{}'::text[],
+  p_novo_dono uuid default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_auto constant text[] := array['ligacao:L1','ligacao:L2','ligacao:L3','ligacao:L4','ligacao:L5','ligacao:L6','ligacao:L7','ligacao:quente'];
+  v_a integer;
+  v_p integer := 0;
+begin
+  if p_motivo_automaticas is null or btrim(p_motivo_automaticas) = '' then
+    raise exception 'tarefas_da_passagem: o motivo das automáticas é obrigatório' using errcode = '22023';
+  end if;
+  -- (Lupa 201732, OBRIGATÓRIO 3) as AUTOMÁTICAS pelo caminho que já existe: fn_iavek_cancela_ligacoes (0640), com o
+  -- motivo em crm_tasks.cancelada_motivo (0639) e a linha task_cancelled dela.
+  v_a := public.fn_iavek_cancela_ligacoes(p_org, array[p_lead], v_auto, p_motivo_automaticas, null, null);
+  if p_motivo_de_pessoa is not null then
+    with canceladas as (
+      update public.crm_tasks t
+         set status = 'cancelled', cancelada_motivo = p_motivo_de_pessoa
+       where t.organization_id = p_org
+         and t.lead_id = p_lead
+         and t.status in ('pending', 'in_progress')
+         and not coalesce(t.source_kind = any(v_auto), false)  -- source_kind nulo: null = any() é NULL
+         and not coalesce(t.source_kind = any(p_preservar), false)
+      returning t.id, t.organization_id, t.lead_id, t.contact_id, t.title, t.source_kind
+    ), log as (
+      insert into public.crm_lead_activities
+        (organization_id, lead_id, contact_id, source_module, source_id, type, actor_kind, reason, payload, metadata, performed_at)
+      select c.organization_id, c.lead_id, c.contact_id, 'tarefas', c.id, 'task_cancelled', 'rule',
+             'Tarefa cancelada na passagem: ' || p_motivo_de_pessoa,
+             jsonb_build_object('motivo', p_motivo_de_pessoa, 'ligacao', c.source_kind, 'titulo', left(c.title, 200),
+                                'automatica', false),
+             jsonb_build_object('origem', 'passagem_0647'), now()
+        from canceladas c
+    )
+    -- (o insert do 'log' roda uma vez de qualquer jeito: CTE que escreve sempre executa; a conta sai das canceladas)
+    select count(*) into v_p from canceladas;
+    -- as preservadas (P3) seguem com o novo dono
+    if p_novo_dono is not null and coalesce(array_length(p_preservar, 1), 0) > 0 then
+      update public.crm_tasks t set assigned_to = p_novo_dono
+       where t.organization_id = p_org and t.lead_id = p_lead and t.status in ('pending', 'in_progress')
+         and t.source_kind = any(p_preservar);
+    end if;
+  end if;
+  return jsonb_build_object('automaticas', coalesce(v_a, 0), 'de_pessoa', v_p);
+end;
+$$;
+revoke execute on function public.fn_iavek_tarefas_da_passagem(uuid, uuid, text, text, text[], uuid) from public, anon, authenticated;
+grant execute on function public.fn_iavek_tarefas_da_passagem(uuid, uuid, text, text, text[], uuid) to service_role;
+
+
 -- ---- ia.vek: o lead do vendedor vai para a coluna de entrada dele (migration 0648, v1.9.62, CRM-535) ----
 -- Ver o cabeçalho de supabase/migrations/20261121190000_0648_iavek_para_atender.sql.
 create or replace function public.fn_iavek_para_atender_na_troca_de_dono()
@@ -51053,6 +51263,8 @@ set search_path = public, pg_temp
 as $$
 declare
   v_uid uuid := auth.uid();
+  v_alvo uuid;
+  v_alvo_restrito boolean;
 begin
   if v_uid is null or new.contact_id is null or new.status not in ('pending', 'in_progress') then
     return new;
@@ -51064,32 +51276,31 @@ begin
     return new;  -- a tarefa já aberta, editada sem mudar o contato nem o responsável
   end if;
   if new.organization_id not in (select public.fn_iavek_orgs_onde_sou_vendedor()) then
-    return new;  -- quem escreve não está restrito nesta org (gerência, SDR, admin)
+    return new;  -- quem escreve não está restrito nesta org (gerência, SDR, admin): delegar é dela
   end if;
-  if public.fn_iavek_alcanca_contato_sem_tarefa(v_uid, new.organization_id, new.contact_id)
-     or new.contact_id in (select f.contato_id from public.fn_iavek_contatos_do_followup() f)
-     -- já tem OUTRA tarefa ABERTA dele do mesmo contato (a delegada pela gerência): o acesso já existe, e a 2ª não abre nada
+  -- (Lupa 202249, ponto 2) quem GANHA o acesso é o assigned_to, não quem escreve: o alcance conferido é o DELE
+  v_alvo := new.assigned_to;
+  if v_alvo is null then
+    return new;  -- tarefa sem responsável não abre contato a ninguém (fn_iavek_contatos_do_vendedor olha o assigned_to)
+  end if;
+  select exists (select 1 from public.user_organizations uo
+                  where uo.user_id = v_alvo and uo.organization_id = new.organization_id and uo.revoked_at is null
+                    and uo.role = 'agent' and uo.interface_settings->>'funcao' in ('vendedor', 'sdr_followup'))
+    into v_alvo_restrito;
+  if not v_alvo_restrito then
+    return new;  -- quem recebe vê os contatos da org de qualquer jeito
+  end if;
+  if public.fn_iavek_alcanca_contato_sem_tarefa(v_alvo, new.organization_id, new.contact_id)
+     -- o Follow-up da SDR de Follow-up: a função é do auth.uid, então só vale quando o alvo é quem escreve
+     or (v_alvo = v_uid and new.contact_id in (select f.contato_id from public.fn_iavek_contatos_do_followup() f))
+     -- o alvo já tem OUTRA tarefa ABERTA do mesmo contato (a delegada): o acesso já existe, e a 2ª não abre nada
      or exists (select 1 from public.crm_tasks t2
-                 where t2.organization_id = new.organization_id and t2.assigned_to = v_uid
+                 where t2.organization_id = new.organization_id and t2.assigned_to = v_alvo
                    and t2.contact_id = new.contact_id and t2.id <> new.id
                    and t2.status in ('pending', 'in_progress')) then
     return new;
   end if;
-  -- O REGISTRO DA LIGAÇÃO (app/api/v1/_ligacao/registrar.ts, pela SESSÃO de propósito: Lupa) fecha a tarefa e, logo
-  -- depois, cria a próxima ligação ou desfaz o fechamento se a linha do tempo falhar. Para o vendedor que só alcançava o
-  -- contato por aquela tarefa, isso vale numa JANELA CURTA (5 min) depois de ela ser fechada como 'done': reabrir a
-  -- própria tarefa recém-fechada, ou nascer outra dele do mesmo contato. A cancelada (a passagem) nunca entra aqui.
-  if tg_op = 'UPDATE' and old.status = 'done' and old.updated_at > now() - interval '5 minutes' then
-    return new;
-  end if;
-  if tg_op = 'INSERT' and exists (
-       select 1 from public.crm_tasks t3
-        where t3.organization_id = new.organization_id and t3.assigned_to = v_uid
-          and t3.contact_id = new.contact_id and t3.status = 'done'
-          and t3.updated_at > now() - interval '5 minutes') then
-    return new;
-  end if;
-  raise exception 'tarefa_fora_do_alcance: a tarefa aberta é de um contato que você não atende'
+  raise exception 'tarefa_fora_do_alcance: a tarefa aberta é de um contato que quem a recebe não atende'
     using errcode = 'PT403';
 end;
 $$;
@@ -53471,216 +53682,4 @@ revoke all on public.iavek_turnos_da_ia from public, anon, authenticated;
 grant select, insert, update, delete on public.iavek_turnos_da_ia to service_role;
 
 
--- ---- ia.vek: um cartão só (migration 0647, v1.9.62, CRM-497) ----
--- Ver o cabeçalho de supabase/migrations/20261121180000_0647_iavek_cartao_unico.sql.
-alter table public.crm_leads add column if not exists esteira_passou_em timestamptz;
-comment on column public.crm_leads.esteira_passou_em is
-  'ia.vek v1.9.62 (0647, CRM-497): quando o lead passou da entrada ao Follow-up por vencer as 72h (o mesmo lead, sem clone). Uma 2ª passagem regrava; a anterior fica em source_metadata.passagem e na linha do tempo.';
-
--- 2. o evento: o mesmo corpo vigente (baseline, a versão do dono agente), com o sinal administrativo na frente.
-create or replace function public.fn_emit_event_on_lead_change() returns trigger
-    language plpgsql
-    set search_path to 'public', 'pg_temp'
-    as $$
-begin
-  if tg_op = 'INSERT' then
-    return new;
-  end if;
-
-  -- ia.vek 0647 (CRM-497): a mudança ADMINISTRATIVA (o roteiro de dado, com SET LOCAL) não é um fato de negócio novo.
-  if coalesce(current_setting('iavek.mudanca_administrativa', true), '') = 'sim' then
-    return new;
-  end if;
-
-  if new.status is distinct from old.status then
-    if new.status = 'won' then
-      perform public.fn_log_event(new.organization_id, 'lead.won',
-        jsonb_build_object('lead_id', new.id, 'value_cents', new.value_cents));
-    elsif new.status = 'lost' then
-      perform public.fn_log_event(new.organization_id, 'lead.lost',
-        jsonb_build_object('lead_id', new.id, 'lost_reason', new.lost_reason));
-    elsif new.status = 'open' then
-      perform public.fn_log_event(new.organization_id, 'lead.reopened',
-        jsonb_build_object('lead_id', new.id));
-    end if;
-  end if;
-
-  if new.owner_user_id is distinct from old.owner_user_id
-     or new.owner_agent_id is distinct from old.owner_agent_id then
-    perform public.fn_log_event(new.organization_id, 'lead.assigned',
-      jsonb_build_object(
-        'lead_id', new.id,
-        'from_user_id', old.owner_user_id, 'to_user_id', new.owner_user_id,
-        'from_agent_id', old.owner_agent_id, 'to_agent_id', new.owner_agent_id,
-        'owner_kind', new.owner_kind));
-  end if;
-
-  return new;
-end$$;
-
--- 3. os avisos: a 0638 inteira, mais o sinal e a troca de funil.
-CREATE OR REPLACE FUNCTION public.fn_iavek_notifica_mudanca_do_lead()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
-declare
-  v_ator uuid := auth.uid();
-  v_etapa_de text;
-  v_etapa_para text;
-  v_passagem boolean;
-begin
-  -- ia.vek 0647 (CRM-497): a mudança ADMINISTRATIVA (o roteiro de dado) não avisa ninguém.
-  if coalesce(current_setting('iavek.mudanca_administrativa', true), '') = 'sim' then
-    return null;
-  end if;
-  -- Lead passado para alguém (que não foi quem passou para si mesmo).
-  -- ia.vek v1.9.52.3 (0638): a PASSAGEM ao Follow-up fecha o original como 'moved_to_another_pipeline'. Isso não é
-  -- perda (o Meus números já exclui) nem lead novo para trabalhar: o original fechado que muda de dono não avisa
-  -- 'lead_passado' (o aviso vem do CLONE, que é o lead de verdade).
-  v_passagem := coalesce(new.status = 'lost' and new.lost_reason = 'moved_to_another_pipeline', false);
-  if new.owner_user_id is not null
-     and new.owner_user_id is distinct from old.owner_user_id
-     and new.owner_user_id is distinct from v_ator
-     and not v_passagem
-  then
-    insert into public.notificacoes (organization_id, user_id, tipo, lead_id, ator_user_id)
-    values (new.organization_id, new.owner_user_id, 'lead_passado', new.id, v_ator);
-  end if;
-
-  -- O guardião fica sabendo do que acontece com o lead que ele guarda (menos
-  -- do que ele mesmo fez).
-  if new.sdr_user_id is not null and new.sdr_user_id is distinct from v_ator then
-    -- (0638) e a passagem NÃO avisa 'guardiao_perda' ao guardião (era ~1 aviso falso por passagem: 168 em 7 dias).
-    if new.status is distinct from old.status and new.status in ('won', 'lost') and not v_passagem then
-      insert into public.notificacoes (organization_id, user_id, tipo, lead_id, ator_user_id, dados)
-      values (
-        new.organization_id, new.sdr_user_id,
-        case when new.status = 'won' then 'guardiao_ganho' else 'guardiao_perda' end,
-        new.id, v_ator,
-        case when new.status = 'lost' and new.lost_reason is not null
-             then jsonb_build_object('motivo', new.lost_reason)
-             else '{}'::jsonb end
-      );
-    -- (0647) a troca de FUNIL é a passagem da esteira (ida ao Follow-up ou volta à entrada), não um avanço de etapa.
-    elsif new.stage_id is distinct from old.stage_id and new.status = 'open'
-          and new.pipeline_id is not distinct from old.pipeline_id
-          -- (0648, Lupa 202834) a ida à coluna de entrada do vendedor (o gatilho da 0648 marca a chave LOCAL iavek.pa_<lead>
-          -- antes deste AFTER) é parte da passagem: o 'lead_passado' já avisa; nada de 'guardiao_etapa' a mais
-          and nullif(current_setting('iavek.pa_' || replace(new.id::text, '-', ''), true), '') is null then
-      select name into v_etapa_de from public.crm_stages where id = old.stage_id;
-      select name into v_etapa_para from public.crm_stages where id = new.stage_id;
-      insert into public.notificacoes (organization_id, user_id, tipo, lead_id, ator_user_id, dados)
-      values (
-        new.organization_id, new.sdr_user_id, 'guardiao_etapa', new.id, v_ator,
-        jsonb_build_object('de', v_etapa_de, 'para', v_etapa_para)
-      );
-    end if;
-  end if;
-  return null;
-end;
-$function$;
-
--- 4. (D4 4A) a tarefa só dá acesso ao contato enquanto ABERTA. O resto é a 0635 (a versão vigente) igual.
-create or replace function public.fn_iavek_contatos_do_vendedor()
-returns setof uuid
-language plpgsql
-stable
-security definer
-set search_path = public
-as $$
-begin
-  return query
-    select l.contact_id from public.crm_leads l
-     where l.owner_user_id = auth.uid() and l.contact_id is not null
-    union
-    select c.contact_id from public.conversations c
-     where c.assigned_to_user_id = auth.uid() and c.contact_id is not null
-    union
-    select a.contact_id from public.calendar_appointments a
-     where a.owner_user_id = auth.uid() and a.contact_id is not null
-    union
-    select t.contact_id from public.crm_tasks t
-     where t.assigned_to = auth.uid() and t.contact_id is not null
-       and t.status in ('pending', 'in_progress')  -- ia.vek 0647 (D4 4A): só a tarefa ABERTA
-    union
-    select k.id from public.contacts k
-     where k.created_by_user_id = auth.uid()
-    union
-    select f.contato_id from public.fn_iavek_contatos_do_followup() f;
-end;
-$$;
-
--- 5. (D4 1A/3A, desenho v6) as tarefas na PASSAGEM, numa função só do servidor: cancela as AUTOMÁTICAS abertas do lead
---    (a régua da esteira: ligacao:L1..L7 e ligacao:quente) com p_motivo_automaticas e, se p_motivo_de_pessoa vier, TODAS
---    as outras abertas (as de pessoa) com ele. Cada uma ganha a linha 'task_cancelled' (o mesmo formato da 0640).
---    Nenhuma tarefa é reatribuída: o novo dono recebe o lead limpo. Devolve {automaticas, de_pessoa}.
--- (Lupa 203241) a assinatura de 4 argumentos de um ensaio anterior sai antes: sem ela, a nova seria uma 2ª versão ao lado
--- e a chamada de 4 argumentos (a 0650) ficaria ambígua.
-drop function if exists public.fn_iavek_tarefas_da_passagem(uuid, uuid, text, text);
-create or replace function public.fn_iavek_tarefas_da_passagem(
-  p_org uuid,
-  p_lead uuid,
-  p_motivo_automaticas text,
-  p_motivo_de_pessoa text default null,
-  -- (P3 do Rodrigo, ponto único em lib/iavek/regras-da-passagem.ts) os source_kind de pessoa que NÃO são cancelados e
-  -- seguem com o novo dono (ex.: as promessas da IA ao cliente). Vazio (hoje) = todas as de pessoa são canceladas.
-  p_preservar text[] default '{}'::text[],
-  p_novo_dono uuid default null
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-declare
-  v_auto constant text[] := array['ligacao:L1','ligacao:L2','ligacao:L3','ligacao:L4','ligacao:L5','ligacao:L6','ligacao:L7','ligacao:quente'];
-  v_a integer;
-  v_p integer := 0;
-begin
-  if p_motivo_automaticas is null or btrim(p_motivo_automaticas) = '' then
-    raise exception 'tarefas_da_passagem: o motivo das automáticas é obrigatório' using errcode = '22023';
-  end if;
-  -- (Lupa 201732, OBRIGATÓRIO 3) as AUTOMÁTICAS pelo caminho que já existe: fn_iavek_cancela_ligacoes (0640), com o
-  -- motivo em crm_tasks.cancelada_motivo (0639) e a linha task_cancelled dela.
-  v_a := public.fn_iavek_cancela_ligacoes(p_org, array[p_lead], v_auto, p_motivo_automaticas, null, null);
-  if p_motivo_de_pessoa is not null then
-    with canceladas as (
-      update public.crm_tasks t
-         set status = 'cancelled', cancelada_motivo = p_motivo_de_pessoa
-       where t.organization_id = p_org
-         and t.lead_id = p_lead
-         and t.status in ('pending', 'in_progress')
-         and not coalesce(t.source_kind = any(v_auto), false)  -- source_kind nulo: null = any() é NULL
-         and not coalesce(t.source_kind = any(p_preservar), false)
-      returning t.id, t.organization_id, t.lead_id, t.contact_id, t.title, t.source_kind
-    ), log as (
-      insert into public.crm_lead_activities
-        (organization_id, lead_id, contact_id, source_module, source_id, type, actor_kind, reason, payload, metadata, performed_at)
-      select c.organization_id, c.lead_id, c.contact_id, 'tarefas', c.id, 'task_cancelled', 'rule',
-             'Tarefa cancelada na passagem: ' || p_motivo_de_pessoa,
-             jsonb_build_object('motivo', p_motivo_de_pessoa, 'ligacao', c.source_kind, 'titulo', left(c.title, 200),
-                                'automatica', false),
-             jsonb_build_object('origem', 'passagem_0647'), now()
-        from canceladas c
-    )
-    -- (o insert do 'log' roda uma vez de qualquer jeito: CTE que escreve sempre executa; a conta sai das canceladas)
-    select count(*) into v_p from canceladas;
-    -- as preservadas (P3) seguem com o novo dono
-    if p_novo_dono is not null and coalesce(array_length(p_preservar, 1), 0) > 0 then
-      update public.crm_tasks t set assigned_to = p_novo_dono
-       where t.organization_id = p_org and t.lead_id = p_lead and t.status in ('pending', 'in_progress')
-         and t.source_kind = any(p_preservar);
-    end if;
-  end if;
-  return jsonb_build_object('automaticas', coalesce(v_a, 0), 'de_pessoa', v_p);
-end;
-$$;
-revoke execute on function public.fn_iavek_tarefas_da_passagem(uuid, uuid, text, text, text[], uuid) from public, anon, authenticated;
-grant execute on function public.fn_iavek_tarefas_da_passagem(uuid, uuid, text, text, text[], uuid) to service_role;
-
-
 notify pgrst, 'reload schema';
-  v_alvo uuid;
-  v_alvo_restrito boolean;
