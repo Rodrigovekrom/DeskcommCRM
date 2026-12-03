@@ -132,11 +132,9 @@ export function CartaoCompactoIavek({
             <PopoverTrigger asChild>
               <button
                 type="button"
+                // (Lupa 050103 o1) quem abre e fecha é SÓ o gatilho do Radix (onOpenChange); aqui só se para a propagação
+                // (o clique não abre o dossiê do cartão nem começa arrasto)
                 {...PARAR_TUDO}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setOlhinho((v) => !v);
-                }}
                 aria-label={t(TEXTOS_DO_CARTAO.olhinho)}
                 title={t(TEXTOS_DO_CARTAO.olhinho)}
                 data-testid="olhinho-do-lead"

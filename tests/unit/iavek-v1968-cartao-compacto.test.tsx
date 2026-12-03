@@ -124,6 +124,23 @@ describe("v1.9.68: o cartão compacto (D1b)", () => {
     expect(dossie).not.toHaveBeenCalled();
   });
 
+  it("(Lupa 050103 o1) 1º toque no olhinho ABRE e não abre o dossiê; 2º toque FECHA", async () => {
+    const onOpen = vi.fn();
+    const dossie = vi.fn();
+    montar({ onOpen, dossie });
+    const olho = screen.getByTestId("olhinho-do-lead");
+    await userEvent.click(olho);
+    expect(await screen.findByTestId("olhinho-aberto")).toBeTruthy();
+    expect(olho.getAttribute("aria-expanded")).toBe("true");
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(dossie).not.toHaveBeenCalled();
+    await userEvent.click(olho);
+    await waitFor(() => expect(screen.queryByTestId("olhinho-aberto")).toBeNull());
+    expect(olho.getAttribute("aria-expanded")).toBe("false");
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(dossie).not.toHaveBeenCalled();
+  });
+
   it("o MOVER é um BOTÃO: abre a lista das colunas REAIS (a atual marcada e desligada) e move", async () => {
     const mover = vi.fn();
     const dossie = vi.fn();
