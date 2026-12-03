@@ -1,4 +1,4 @@
--- manifest: ia.vek v1.9.62 (0647, CRM-497) — um cartão só: crm_leads.esteira_passou_em, o sinal administrativo nos 2 gatilhos de aviso/evento, sem 'guardiao_etapa' na troca de funil, e a tarefa só dá acesso ao contato enquanto aberta
+-- manifest: ia.vek v1.9.69 (0653, era a 0647 da v1.9.62, renumerada para vir depois da 0652 já aplicada; CRM-497) — um cartão só: crm_leads.esteira_passou_em, o sinal administrativo nos 2 gatilhos de aviso/evento, sem 'guardiao_etapa' na troca de funil, e a tarefa só dá acesso ao contato enquanto aberta
 --
 -- POR QUÊ (Rodrigo 17/11 "sempre um cartão só"; desenho v5 7fe7db2f e v6 8201d8ce, Lupa): a passagem das 72h e a volta
 -- pelo reengajo deixam de CLONAR e passam a MOVER o mesmo lead (código: lib/esteira/deps-reais.ts e

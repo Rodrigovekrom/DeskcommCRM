@@ -1,4 +1,4 @@
--- manifest: ia.vek v1.9.62 (0649, CRM-497 4A; Lupa 1718, Maestro 193121) — o vendedor não ganha acesso a contato criando, reabrindo ou reapontando tarefa: gatilho em crm_tasks recusa (PT403) a tarefa ABERTA de um contato que ele não alcança sem tarefa
+-- manifest: ia.vek v1.9.69 (0655, era a 0649 da v1.9.62, renumerada para vir depois da 0652 já aplicada; CRM-497 4A; Lupa 1718, Maestro 193121) — o vendedor não ganha acesso a contato criando, reabrindo ou reapontando tarefa: gatilho em crm_tasks recusa (PT403) a tarefa ABERTA de um contato que ele não alcança sem tarefa
 --
 -- POR QUÊ: o acesso do vendedor ao contato vem também das tarefas dele (fn_iavek_contatos_do_vendedor; desde a 0647 só a
 -- tarefa ABERTA, D4 4A do Rodrigo). Mas a tarefa é uma linha que o próprio vendedor escreve pelo REST:

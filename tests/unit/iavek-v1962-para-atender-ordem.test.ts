@@ -29,7 +29,7 @@ describe("a etapa antes do dono, nas passagens que escolhem a etapa", () => {
 describe("a 0648 é do produto, não da loja", () => {
   it("nenhum id nem slug de org fixo: só a chave etapa_de_entrada_do_vendedor do funil", () => {
     // só o código (os comentários citam o roteiro de dado da loja, que é onde a coluna mora)
-    const m = ler("supabase/migrations/20261121190000_0648_iavek_para_atender.sql")
+    const m = ler("supabase/migrations/20261203110000_0654_iavek_para_atender.sql")
       .split("\n")
       .filter((l) => !l.trimStart().startsWith("--"))
       .join("\n");

@@ -1,4 +1,4 @@
--- manifest: ia.vek v1.9.62 (0650, CRM-497 D4; Lupa 1718, Maestro 193121) — a passagem do lead por PESSOA numa transação só: fn_iavek_passar_lead trava o lead, confere o dono e as tarefas de pessoa abertas, troca o dono e fecha as automáticas
+-- manifest: ia.vek v1.9.69 (0656, era a 0650 da v1.9.62, renumerada para vir depois da 0652 já aplicada; CRM-497 D4; Lupa 1718, Maestro 193121) — a passagem do lead por PESSOA numa transação só: fn_iavek_passar_lead trava o lead, confere o dono e as tarefas de pessoa abertas, troca o dono e fecha as automáticas
 --
 -- POR QUÊ: a passagem (app/api/v1/iavek/passagem e o agendamento que muda o dono) eram chamadas soltas do servidor:
 -- "contar as tarefas abertas" e depois "trocar o dono" e depois "fechar as automáticas". Entre o contar e o trocar havia

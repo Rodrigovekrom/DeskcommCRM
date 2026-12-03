@@ -1,4 +1,4 @@
--- manifest: ia.vek v1.9.62 (0648, CRM-535) — o lead que vira de um VENDEDOR vai para a coluna de entrada dele (crm_pipelines.settings.etapa_de_entrada_do_vendedor), por gatilho, em todo caminho; com a linha do tempo e o lead.stage_changed
+-- manifest: ia.vek v1.9.69 (0654, era a 0648 da v1.9.62, renumerada para vir depois da 0652 já aplicada; CRM-535) — o lead que vira de um VENDEDOR vai para a coluna de entrada dele (crm_pipelines.settings.etapa_de_entrada_do_vendedor), por gatilho, em todo caminho; com a linha do tempo e o lead.stage_changed
 --
 -- POR QUÊ (Rodrigo 17/11, CRM-535 opção B; D1=C "535 e 497 juntos na 62"): o lead passado a um vendedor ficava na etapa
 -- de antes (ex.: 'IA Atendendo', que o vendedor NÃO vê: medido em 17/11, 31 leads da Paloma sumiram da tela deles). Cada

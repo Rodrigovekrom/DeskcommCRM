@@ -50930,8 +50930,8 @@ create trigger trg_iavek_avisa_resposta_de_outro
   when (new.direction = 'outbound' and new.sent_via::text = 'user' and new.sent_by_user_id is not null)
   execute function public.fn_iavek_avisa_resposta_de_outro();
 
--- ---- ia.vek: um cartão só (migration 0647, v1.9.62, CRM-497) ----
--- Ver o cabeçalho de supabase/migrations/20261121180000_0647_iavek_cartao_unico.sql.
+-- ---- ia.vek: um cartão só (migration 0653 — era a 0647 da v1.9.62, renumerada na v1.9.69 — CRM-497) ----
+-- Ver o cabeçalho de supabase/migrations/20261203100000_0653_iavek_cartao_unico.sql.
 alter table public.crm_leads add column if not exists esteira_passou_em timestamptz;
 comment on column public.crm_leads.esteira_passou_em is
   'ia.vek v1.9.62 (0647, CRM-497): quando o lead passou da entrada ao Follow-up por vencer as 72h (o mesmo lead, sem clone). Uma 2ª passagem regrava; a anterior fica em source_metadata.passagem e na linha do tempo.';
@@ -51140,8 +51140,8 @@ revoke execute on function public.fn_iavek_tarefas_da_passagem(uuid, uuid, text,
 grant execute on function public.fn_iavek_tarefas_da_passagem(uuid, uuid, text, text, text[], uuid) to service_role;
 
 
--- ---- ia.vek: o lead do vendedor vai para a coluna de entrada dele (migration 0648, v1.9.62, CRM-535) ----
--- Ver o cabeçalho de supabase/migrations/20261121190000_0648_iavek_para_atender.sql.
+-- ---- ia.vek: o lead do vendedor vai para a coluna de entrada dele (migration 0654 — era a 0648 da v1.9.62, renumerada na v1.9.69 — CRM-535) ----
+-- Ver o cabeçalho de supabase/migrations/20261203110000_0654_iavek_para_atender.sql.
 create or replace function public.fn_iavek_para_atender_na_troca_de_dono()
 returns trigger
 language plpgsql
@@ -51235,8 +51235,8 @@ create trigger trg_iavek_para_atender_registra
   after insert or update of owner_user_id on public.crm_leads
   for each row execute function public.fn_iavek_para_atender_registra();
 
--- ---- ia.vek: a tarefa não abre o contato ao vendedor (migration 0649, v1.9.62, CRM-497 4A) ----
--- Ver o cabeçalho de supabase/migrations/20261121200000_0649_iavek_tarefa_nao_abre_contato.sql.
+-- ---- ia.vek: a tarefa não abre o contato ao vendedor (migration 0655 — era a 0649 da v1.9.62, renumerada na v1.9.69 — CRM-497 4A) ----
+-- Ver o cabeçalho de supabase/migrations/20261203120000_0655_iavek_tarefa_nao_abre_contato.sql.
 create or replace function public.fn_iavek_alcanca_contato_sem_tarefa(p_user uuid, p_org uuid, p_contato uuid)
 returns boolean
 language sql
@@ -51311,8 +51311,8 @@ create trigger trg_iavek_tarefa_nao_abre_contato
   before insert or update of status, assigned_to, contact_id on public.crm_tasks
   for each row execute function public.fn_iavek_tarefa_nao_abre_contato();
 
--- ---- ia.vek: a passagem do lead numa transação (migration 0650, v1.9.62, CRM-497 D4) ----
--- Ver o cabeçalho de supabase/migrations/20261121210000_0650_iavek_passar_lead.sql.
+-- ---- ia.vek: a passagem do lead numa transação (migration 0656 — era a 0650 da v1.9.62, renumerada na v1.9.69 — CRM-497 D4) ----
+-- Ver o cabeçalho de supabase/migrations/20261203130000_0656_iavek_passar_lead.sql.
 create or replace function public.fn_iavek_passar_lead(
   p_org uuid,
   p_lead uuid,
