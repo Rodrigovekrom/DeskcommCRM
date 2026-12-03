@@ -6965,6 +6965,7 @@
   "Escreva um título para a tarefa.": "Write a title for the task.",
   "Não foi possível salvar a tarefa.": "Couldn't save the task.",
   "Tarefa não encontrada.": "Task not found.",
+  "Só o gerente cria ou passa tarefa para outra pessoa.": "Only the manager creates or passes a task to someone else.",
   "O negócio ou contato vinculado não existe.": "The linked deal or contact doesn't exist.",
   "Erro ao salvar a tarefa.": "Error saving the task.",
   "Erro ao listar as tarefas.": "Error listing the tasks.",

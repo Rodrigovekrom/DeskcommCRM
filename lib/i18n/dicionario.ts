@@ -11743,6 +11743,7 @@ export const DICIONARIO: Traducoes = {
 
   // ─── app/api/v1/tasks/**/route.ts (mensagens que chegam cruas ao formulário — sem showApiError) ───
   "Tarefa não encontrada.": { es: "Tarea no encontrada." },
+  "Só o gerente cria ou passa tarefa para outra pessoa.": { es: "Solo el gerente crea o pasa una tarea a otra persona." },
   "O negócio ou contato vinculado não existe.": {
     es: "El negocio o contacto vinculado no existe.",
   },

@@ -23,6 +23,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { createClient } from "@/lib/supabase/server";
 import { registraAtividadeDaTarefa } from "@/lib/tarefas/atividade";
 import { PRIORIDADES_DA_TAREFA, SITUACOES_DA_TAREFA, type Tarefa } from "@/lib/tarefas/tipos";
+import { edicaoDeResponsavelPermitida } from "@/lib/iavek/tarefa-para-quem";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +66,11 @@ export async function PATCH(req: NextRequest, ctx: Contexto): Promise<Response> 
       requestId,
       details: parsed.error.flatten().fieldErrors as Record<string, unknown>,
     });
+  }
+
+  // ia.vek v1.9.69 (P4 do Rodrigo): só o gerente passa a tarefa para outra pessoa.
+  if (!edicaoDeResponsavelPermitida(authz.org.role, authz.user.id, parsed.data.assigned_to)) {
+    return fail("forbidden_role", t("Só o gerente cria ou passa tarefa para outra pessoa."), 403, { requestId });
   }
 
   const supabase = await createClient();

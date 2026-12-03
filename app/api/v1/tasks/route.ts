@@ -35,6 +35,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { createClient } from "@/lib/supabase/server";
 import { registraAtividadeDaTarefa } from "@/lib/tarefas/atividade";
 import { PRIORIDADES_DA_TAREFA, SITUACOES_DA_TAREFA, type Tarefa } from "@/lib/tarefas/tipos";
+import { responsavelNaCriacao } from "@/lib/iavek/tarefa-para-quem";
 
 export const dynamic = "force-dynamic";
 
@@ -134,11 +135,18 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
   }
 
+  // ia.vek v1.9.69 (P4 do Rodrigo): cada um cria tarefa só para si; o gerente, para quem quiser.
+  const responsavel = responsavelNaCriacao(authz.org.role, authz.user.id, parsed.data.assigned_to);
+  if (responsavel === "recusa") {
+    return fail("forbidden_role", t("Só o gerente cria ou passa tarefa para outra pessoa."), 403, { requestId });
+  }
+
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("crm_tasks")
     .insert({
       ...parsed.data,
+      assigned_to: responsavel,
       organization_id: authz.org.orgId,
       created_by: authz.user.id,
     })
