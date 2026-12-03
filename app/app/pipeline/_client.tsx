@@ -11,10 +11,17 @@ import { usePreferenciasDoPipeline, VistaDoPipeline } from "@/components/iavek/V
 import { MostrarNaoRespondidos } from "@/components/iavek/MostrarNaoRespondidos";
 import { aplicarMostrar } from "@/lib/iavek/filtro-nao-respondidos";
 import { usePreCarregarRespostas } from "@/hooks/inbox/useMessageTemplates";
-import { SemRespostaPorVendedor } from "@/components/iavek/SemRespostaPorVendedor";
+import { SemRespostaPorVendedor, totalSemResposta } from "@/components/iavek/SemRespostaPorVendedor";
 import { BuscaDoQuadro, useNomeDoCarroDaBusca } from "@/components/iavek/BuscaDoQuadro";
 import { PadraoNoCardContext, type AvaliacaoDoLead } from "@/components/iavek/PadraoDoLead";
-import { BotaoDoTopo, TopoRecolhivel, useNomeDoVendedorEscolhido, useTopoDoPipeline } from "@/components/iavek/TopoDoPipeline";
+import {
+  BotaoDoTopo,
+  TopoAbertoContext,
+  TopoRecolhivel,
+  useNomeDoVendedorEscolhido,
+  useTopoAberto,
+  useTopoDoPipeline,
+} from "@/components/iavek/TopoDoPipeline";
 import { KanbanBoard } from "@/components/kanban/KanbanBoard";
 import { SeletorDeVendedor } from "@/components/kanban/SeletorDeVendedor";
 import { Button } from "@/components/ui/button";
@@ -118,9 +125,18 @@ export function CarteiraClient({
   const [achados, setAchados] = useState<Record<string, number>>({});
   const aoAchar = useCallback((funilId: string, n: number) => setAchados((a) => (a[funilId] === n ? a : { ...a, [funilId]: n })), []);
   const encontrados = funis.reduce((soma, f) => soma + (achados[f.id] ?? 0), 0);
-  // CRM-549 (Rodrigo 27/11): no celular o topo nasce recolhido e o quadro ganha a altura; no PC, nada muda.
+  // v1.9.66 (Rodrigo 03/12): o topo é UM bloco que abre e fecha, no celular e no PC, e nasce FECHADO ao entrar.
   const topo = useTopoDoPipeline();
   const vendedorEscolhido = useNomeDoVendedorEscolhido(recorte === "loja" ? filtros.owner : undefined);
+  // Cada quadro diz o seu SEM RESPOSTA (a mesma conta da faixa dele); a soma vai para a linha fechada.
+  const [semResposta, setSemResposta] = useState<Record<string, number>>({});
+  const aoContarSemResposta = useCallback(
+    (funilId: string, n: number) => setSemResposta((a) => (a[funilId] === n ? a : { ...a, [funilId]: n })),
+    [],
+  );
+  const semRespostaContados = funis.filter((f) => semResposta[f.id] !== undefined);
+  const totalSemRespostaDaTela =
+    semRespostaContados.length === 0 ? null : semRespostaContados.reduce((soma, f) => soma + semResposta[f.id]!, 0);
 
   return (
     <div
@@ -132,16 +148,24 @@ export function CarteiraClient({
       <header className="flex flex-wrap items-end justify-between gap-2">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">{ehVendedor ? t("Meus leads") : t("Pipeline")}</h1>
-          <p className={cn("text-sm text-muted-foreground", !topo.aberto && "max-md:hidden")}>
+          <p className={cn("text-sm text-muted-foreground", !topo.aberto && "hidden")}>
             {recorte === "loja" ? t("Todos os leads da loja") : t("Sua carteira")}
           </p>
         </div>
-        {/* md:contents: no PC o envoltório some e o botão da visão fica no header, como antes. */}
-        <div className="flex flex-wrap items-center gap-2 md:contents">
-          {comBotao && followup && <BotaoDaVisao visao={visaoEfetiva} escolher={escolher} />}
-          <BotaoDoTopo aberto={topo.aberto} alternar={topo.alternar} vendedor={vendedorEscolhido} comBusca={Boolean(filtros.search?.trim())} />
-        </div>
+        {comBotao && followup && <BotaoDaVisao visao={visaoEfetiva} escolher={escolher} />}
       </header>
+
+      <BotaoDoTopo
+        aberto={topo.aberto}
+        alternar={topo.alternar}
+        resumo={{
+          vendedor: vendedorEscolhido,
+          comBusca: Boolean(filtros.search?.trim()),
+          soNaoRespondidos: prefs.mostrar === "nao_respondidos",
+          outrosFiltros: 0,
+          semResposta: totalSemRespostaDaTela,
+        }}
+      />
 
       <TopoRecolhivel aberto={topo.aberto}>
       <ContadoresDoPipeline contadores={painel.data?.contadores ?? null} />
@@ -165,6 +189,7 @@ export function CarteiraClient({
       {/* ia.vek v1.9.45 (CRM-294): o mês previsto passou e ninguém agiu; o gerente decide. */}
       {(activeOrg?.role === "manager" || activeOrg?.role === "admin") && <FaixaCompraFuturaVencida />}
 
+      <TopoAbertoContext.Provider value={topo.aberto}>
       <AvisosDoCartaoContext.Provider value={painel.data ? { comTarefa } : null}>
         {funis.length === 1 ? (
           <QuadroDoFunil
@@ -176,6 +201,7 @@ export function CarteiraClient({
             gravar={gravar}
             aoAtualizar={painel.recarregar}
             aoAchar={aoAchar}
+            aoContarSemResposta={aoContarSemResposta}
           />
         ) : (
           <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto" data-testid="visao-todos">
@@ -193,6 +219,7 @@ export function CarteiraClient({
                   gravar={gravar}
                   aoAtualizar={painel.recarregar}
                   aoAchar={aoAchar}
+                  aoContarSemResposta={aoContarSemResposta}
                   comTitulo
                 />
               </section>
@@ -200,6 +227,7 @@ export function CarteiraClient({
           </div>
         )}
       </AvisosDoCartaoContext.Provider>
+      </TopoAbertoContext.Provider>
     </div>
   );
 }
@@ -295,6 +323,7 @@ function QuadroDoFunil({
   gravar,
   aoAtualizar,
   aoAchar,
+  aoContarSemResposta,
   comTitulo = false,
 }: {
   funil: FunilDaTela & { rotulo: string };
@@ -304,6 +333,7 @@ function QuadroDoFunil({
   gravar: ReturnType<typeof usePreferenciasDoPipeline>["gravar"];
   aoAtualizar: () => void;
   aoAchar?: (funilId: string, n: number) => void;
+  aoContarSemResposta?: (funilId: string, n: number) => void;
   comTitulo?: boolean;
 }) {
   const t = useT();
@@ -337,6 +367,12 @@ function QuadroDoFunil({
   useEffect(() => {
     aoAchar?.(pipelineId, leads.length);
   }, [aoAchar, pipelineId, leads.length]);
+  // v1.9.66: o SEM RESPOSTA deste quadro (a mesma conta da faixa) para a linha do topo fechado.
+  const semRespostaDoQuadro = useMemo(() => (data ? totalSemResposta(leads, data.stages) : null), [data, leads]);
+  useEffect(() => {
+    if (semRespostaDoQuadro !== null) aoContarSemResposta?.(pipelineId, semRespostaDoQuadro);
+  }, [aoContarSemResposta, pipelineId, semRespostaDoQuadro]);
+  const topoAberto = useTopoAberto();
   // ia.vek v1.9.16: só quando o quadro RECARREGA. Na primeira carga o selo e o painel
   // acabaram de ser pedidos, e pedir de novo só dobrava a abertura da tela.
   const cargaAnterior = useRef<{ funil: string; em: number } | null>(null);
@@ -355,12 +391,15 @@ function QuadroDoFunil({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2" data-realtime-status={realtimeStatus.toLowerCase()} data-funil={pipelineId}>
-      <div className="flex flex-wrap items-center gap-2">
+      {/* v1.9.66: fechado o topo, a linha some (sem título) ou fica só com o título da parte (visão Todos). */}
+      <div className={cn("flex flex-wrap items-center gap-2", !topoAberto && !comTitulo && "hidden")} data-testid="linha-do-quadro">
         {comTitulo && (
           <h2 className="text-sm font-semibold" data-testid="titulo-da-parte">
             {funil.rotulo} <span className="font-normal text-text-muted">— {funil.nome}</span>
           </h2>
         )}
+        {/* `contents`: aberto, cada parte fica na linha como sempre; fechado, some junto com o bloco do topo. */}
+        <div className={cn("contents", !topoAberto && "hidden")} data-testid="topo-do-quadro">
         {!comTitulo && (
           <p className="text-sm text-muted-foreground">
             {t("Funil")} <strong>{funil.nome}</strong>
@@ -377,6 +416,7 @@ function QuadroDoFunil({
         )}
         {data && <VistaDoPipeline etapas={data.stages} prefs={prefs} gravar={gravar} />}
         {data && <SemRespostaPorVendedor leads={leads} stages={data.stages} />}
+        </div>
       </div>
       {error ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm">

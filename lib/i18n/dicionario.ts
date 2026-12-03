@@ -1435,6 +1435,8 @@ export const DICIONARIO: Traducoes = {
   "Sua carteira": { es: "Tu cartera" },
   "Filtros e números": { es: "Filtros y números" },
   "busca": { es: "búsqueda" },
+  "filtro": { es: "filtro" },
+  "filtros": { es: "filtros" },
   "Parado há 1 dia": { es: "Parado hace 1 día" },
   "Parado há {dias} dias": { es: "Parado hace {dias} días" },
   "Meus dados": { es: "Mis datos" },

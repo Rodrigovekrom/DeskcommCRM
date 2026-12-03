@@ -38,7 +38,14 @@ import { categoriaDoMotivo } from "@/lib/leads/motivos-de-perda-do-funil";
 import { ROLE_RANK, type Role } from "@/lib/auth/types";
 import { usePreferenciasDoPipeline, VistaDoPipeline } from "@/components/iavek/VistaDoPipeline";
 import { usePreCarregarRespostas } from "@/hooks/inbox/useMessageTemplates";
-import { SemRespostaPorVendedor } from "@/components/iavek/SemRespostaPorVendedor";
+import { SemRespostaPorVendedor, totalSemResposta } from "@/components/iavek/SemRespostaPorVendedor";
+import {
+  BotaoDoTopo,
+  TopoRecolhivel,
+  filtrosExtrasLigados,
+  useNomeDoVendedorEscolhido,
+  useTopoDoPipeline,
+} from "@/components/iavek/TopoDoPipeline";
 import { ResultadoDaBusca, useNomeDoCarroDaBusca } from "@/components/iavek/BuscaDoQuadro";
 
 export function PipelinePageClient({
@@ -89,6 +96,11 @@ export function PipelinePageClient({
   const filteredLeads = data ? applyFilters(data.leads, filters, { categoriaDo, nomeDoCarro }) : [];
   // v1.9.50 (Rodrigo): o padrão é mostrar só os NÃO RESPONDIDOS; "Todos" é a escolha de cada pessoa.
   const vista = aplicarMostrar(filteredLeads, prefs.mostrar);
+  // v1.9.66 (Rodrigo 03/12): tudo o que fica acima do quadro é UM bloco que abre e fecha, no celular e no PC, e nasce
+  // FECHADO ao entrar. Fechado, a linha diz o que está filtrando e o total SEM RESPOSTA (a mesma conta da faixa).
+  const topo = useTopoDoPipeline();
+  const vendedorEscolhido = useNomeDoVendedorEscolhido(filters.owner);
+  const semRespostaDaTela = data ? totalSemResposta(filteredLeads, data.stages) : null;
   // NÃO é a conta do FilterBar: o seletor de filtro lista as três caixas
   // (`marcadoresDoCard`: negócio, contato e conversa), e esta lista, a da tag em
   // lote, só `lead.tags` — é lá que a ação em lote grava (#852). O `useMemo` é o
@@ -157,6 +169,17 @@ export function PipelinePageClient({
           <Plus size={16} className="mr-2" /> {t("Novo Lead")}
         </Button>
       </header>
+      <BotaoDoTopo
+        aberto={topo.aberto}
+        alternar={topo.alternar}
+        resumo={{
+          vendedor: vendedorEscolhido,
+          comBusca: Boolean(filters.search?.trim()),
+          soNaoRespondidos: prefs.mostrar === "nao_respondidos",
+          outrosFiltros: filtrosExtrasLigados(filters),
+          semResposta: semRespostaDaTela,
+        }}
+      />
       {data && (
         <NewLeadDialog
           open={newOpen}
@@ -168,6 +191,7 @@ export function PipelinePageClient({
           leads={data.leads}
         />
       )}
+      <TopoRecolhivel aberto={topo.aberto} className="gap-4">
       {ehGerente && <SeletorDeVendedor filters={filters} onChange={setFilters} />}
       {filters.search?.trim() && data && (
         <ResultadoDaBusca encontrados={filteredLeads.length} onLimpar={() => setFilters({ ...filters, search: undefined })} />
@@ -188,6 +212,7 @@ export function PipelinePageClient({
         leads={data?.leads ?? []}
         settings={data?.pipeline.settings}
       />
+      </TopoRecolhivel>
       {error ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm">
           {t("Não consegui carregar este funil:")} {formatError(error, t)}

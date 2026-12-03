@@ -24,6 +24,14 @@ export function contarSemRespostaPorDono(
   return porDono;
 }
 
+/** v1.9.66: o total SEM RESPOSTA (a soma da MESMA conta da faixa), para a linha do topo fechado. */
+export function totalSemResposta(leads: Lead[], stages: Array<{ id: string; name: string }>): number {
+  const nomes = new Map(stages.map((s) => [s.id, s.name] as const));
+  let total = 0;
+  for (const n of contarSemRespostaPorDono(leads, (id) => nomes.get(id)).values()) total += n;
+  return total;
+}
+
 export function SemRespostaPorVendedor({ leads, stages }: { leads: Lead[]; stages: Array<{ id: string; name: string }> }) {
   const t = useT();
   const { data: membros } = useAssignableMembers(true);

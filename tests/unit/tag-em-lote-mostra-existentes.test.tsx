@@ -57,7 +57,7 @@ vi.mock("@/components/iavek/VistaDoPipeline", () => ({
   usePreferenciasDoPipeline: () => ({ prefs: { ordem: "ultima_mensagem", ocultas: [], recolhidas: [] }, gravar: () => undefined }),
   VistaDoPipeline: () => null,
 }));
-vi.mock("@/components/iavek/SemRespostaPorVendedor", () => ({ SemRespostaPorVendedor: () => null }));
+vi.mock("@/components/iavek/SemRespostaPorVendedor", () => ({ SemRespostaPorVendedor: () => null, totalSemResposta: () => 0 }));
 vi.mock("@/components/iavek/BuscaDoQuadro", () => ({ ResultadoDaBusca: () => null, useNomeDoCarroDaBusca: () => () => null }));
 vi.mock("@/hooks/inbox/useMessageTemplates", () => ({ usePreCarregarRespostas: () => undefined, useMessageTemplates: () => ({ data: [] }) }));
 vi.mock("@/components/kanban/NewLeadDialog", () => ({ NewLeadDialog: () => null }));
