@@ -27,10 +27,11 @@ export const MoverNoQuadroContext = createContext<{
 
 /**
  * ia.vek v1.9.18: "Mover para a coluna:", a alternativa segura ao arrasto.
- * v1.9.68 (cartão D1b, Rodrigo 03/12): `lateral` = o MESMO menu, com o botão em pé na lateral do cartão compacto
- * ("MOVER"); tocar/clicar abre a lista das colunas REAIS do funil (as do contexto do quadro); arrastar continua.
+ * v1.9.70 (cartão novo, Rodrigo 03/12): `horizontal` = o MESMO menu, com o botão "◀ MOVER ▶" deitado no canto
+ * inferior esquerdo do cartão (substitui o botão em pé da v1.9.68). As setas são só enfeite: tocar/clicar abre a lista
+ * das colunas REAIS do funil (as do contexto do quadro) e escolher uma chama o MESMO `mover`; arrastar continua.
  */
-export function MoverParaColuna({ lead, lateral = false }: { lead: Lead; lateral?: boolean }) {
+export function MoverParaColuna({ lead, horizontal = false }: { lead: Lead; horizontal?: boolean }) {
   const t = useT();
   const ctx = useContext(MoverNoQuadroContext);
   const [aberto, setAberto] = useState(false);
@@ -40,7 +41,7 @@ export function MoverParaColuna({ lead, lateral = false }: { lead: Lead; lateral
     // O menu abre em portal, mas o evento do React sobe pela árvore dos componentes: sem
     // parar o clique e a tecla aqui, escolher uma coluna também abria o dossiê do cartão.
     <div
-      className={lateral ? "flex shrink-0 self-stretch" : "flex justify-end"}
+      className={horizontal ? "flex shrink-0" : "flex justify-end"}
       onClick={parar}
       onKeyDown={parar}
       onPointerDown={parar}
@@ -55,20 +56,21 @@ export function MoverParaColuna({ lead, lateral = false }: { lead: Lead; lateral
         }}
       >
         <DropdownMenuTrigger asChild>
-          {lateral ? (
+          {horizontal ? (
             <Button
               type="button"
               variant="outline"
               size="sm"
               aria-label={t("Mover para a coluna:")}
               title={t("Mover para a coluna:")}
-              className="h-auto min-h-11 w-7 flex-col gap-1 self-stretch px-0 py-1.5 text-[9px] font-bold tracking-widest text-primary"
+              className="h-8 gap-1.5 px-2 text-[11px] font-bold tracking-wider text-primary"
               onClick={parar}
               data-testid="mover-para-coluna"
-              data-lateral="true"
+              data-horizontal="true"
             >
-              <span aria-hidden>↕</span>
-              <span className="[writing-mode:vertical-rl] rotate-180">{t("MOVER")}</span>
+              <span aria-hidden>◀</span>
+              <span>{t("MOVER")}</span>
+              <span aria-hidden>▶</span>
             </Button>
           ) : (
             <Button

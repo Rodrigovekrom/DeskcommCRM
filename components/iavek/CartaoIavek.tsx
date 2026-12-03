@@ -65,7 +65,7 @@ export function quandoFalou(
 
 /**
  * v1.9.68 (cartão D1b): com `noOlhinho`, este corpo é o CONTEÚDO do olhinho do cartão compacto — a organização do lead
- * sem o "Mover para a coluna" (que virou o botão MOVER lateral) e sem o botão grande da conversa (que virou o botão
+ * sem o "Mover para a coluna" (que virou o botão MOVER do cartão) e sem o botão grande da conversa (que virou o botão
  * "Conversa" da 2ª linha do cartão). Sem a prop, o corpo de sempre.
  */
 export function CorpoDoCartaoIavek({

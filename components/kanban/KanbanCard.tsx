@@ -143,8 +143,8 @@ export function KanbanCard({
           title={card.tags.length > 0 ? `Tags: ${card.tags.join(", ")}` : undefined}
           className={cn(
             "group relative overflow-hidden rounded-md border border-border bg-surface",
-            // v1.9.68: no cartão compacto, o MOVER lateral encosta na borda direita
-            cartaoIavek ? "py-2.5 pl-3 pr-1.5 shadow-xs transition-colors" : "py-2.5 pl-3 pr-3 shadow-xs transition-colors",
+            // v1.9.70: o MOVER saiu da lateral (foi para baixo, deitado): o cartão do ia.vek volta à margem de sempre
+            "py-2.5 pl-3 pr-3 shadow-xs transition-colors",
             "hover:border-border-strong",
             snapshot.isDragging && "rotate-1 shadow-md ring-1 ring-accent/40",
             isSelected && "ring-2 ring-accent",
@@ -175,8 +175,9 @@ export function KanbanCard({
             )}
           />
 
-          {/* ia.vek v1.9.68 (D1b, Rodrigo 03/12): nos quadros do ia.vek, o CARTÃO COMPACTO (2 linhas + olhinho + MOVER
-              lateral). A organização do lead foi para o olhinho; nada se perdeu. Fora deles, o card de sempre. */}
+          {/* ia.vek v1.9.68 (D1b) e v1.9.70 (desenho novo, Rodrigo 03/12): nos quadros do ia.vek, o CARTÃO do ia.vek
+              (nome inteiro + olhinho; carro·valor, dono·tempo, etiqueta; MOVER e ABRIR CONVERSA embaixo). A organização
+              do lead fica no olhinho; nada se perdeu. Fora deles, o card de sempre. */}
           {cartaoIavek ? (
             <CartaoCompactoIavek
               card={card}

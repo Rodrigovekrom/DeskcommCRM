@@ -1,5 +1,6 @@
 /**
  * ia.vek v1.9.68 — o CARTÃO COMPACTO (o D1b aprovado pelo Rodrigo em 03/12; Maestro 044256).
+ * (v1.9.70: o desenho mudou — ver iavek-v1970-cartao-novo.test.tsx; aqui seguem as garantias que não mudaram.)
  * Garante: 2 linhas (nome + olhinho; responsável + hora + "Conversa"); o olhinho abre a organização do lead com "—"
  * onde não há dado e o corpo de sempre DENTRO dele (nada se perdeu); "Abrir o lead completo" abre o dossiê; clicar
  * DENTRO do olhinho não abre o dossiê por baixo; o MOVER é um BOTÃO lateral que abre a lista das colunas REAIS do
@@ -86,10 +87,12 @@ describe("v1.9.68: o cartão compacto (D1b)", () => {
     expect(within(cartao).getByText("Cliente de Teste")).toBeTruthy();
     expect(within(cartao).getByTestId("olhinho-do-lead")).toBeTruthy();
     expect(within(cartao).getByTestId("responsavel-no-cartao").textContent).toBe("Vendedora Teste");
-    expect(within(cartao).getByTestId("ultimo-horario").textContent).toMatch(/^hoje \d\d:\d\d$/);
-    expect(within(cartao).getByTestId("botao-abrir-conversa").textContent).toContain("Conversa");
+    // v1.9.70: a hora virou relativa ("agora", "há 2 h"; a exata no title) e o MOVER deitou embaixo
+    expect(within(cartao).getByTestId("ultimo-horario").textContent).toBe("agora");
+    expect(within(cartao).getByTestId("ultimo-horario").getAttribute("title")).toMatch(/^Última mensagem: hoje \d\d:\d\d$/);
+    expect(within(cartao).getByTestId("botao-abrir-conversa").textContent).toContain("Abrir conversa");
     const mover = within(cartao).getByTestId("mover-para-coluna");
-    expect(mover.getAttribute("data-lateral")).toBe("true");
+    expect(mover.getAttribute("data-horizontal")).toBe("true");
     expect(mover.textContent).toContain("MOVER");
     // a organização NÃO fica no cartão fechado (foi para o olhinho)
     expect(screen.queryByTestId("corpo-no-olhinho")).toBeNull();
