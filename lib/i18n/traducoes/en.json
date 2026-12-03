@@ -9144,7 +9144,7 @@
   "Mantido ativo: {tempo}": "Kept active: {tempo}",
   "Manter ativo?": "Keep active?",
   "Toque para manter ativo.": "Tap to keep active.",
-  "Só o dono do lead, o guardião, o gerente ou o admin mantêm em negociação.": "Only the lead owner, the guardian, the manager or the admin can keep it in negotiation.",
+  "Só o dono do lead, o guardião, o gerente ou o admin podem manter ativo.": "Only the lead owner, the guardian, the manager or the admin can keep it active.",
   "Este lead não está nas 72h.": "This lead is not in the 72h window.",
   "Pediram ajuda: {nome} é seu agora.": "Help requested: {nome} is yours now.",
   "Aviso do grupo sem lead reconhecido: {nome}. O lead segue em IA Atendendo.": "Group notice with no matching lead: {nome}. The lead stays in AI Handling.",

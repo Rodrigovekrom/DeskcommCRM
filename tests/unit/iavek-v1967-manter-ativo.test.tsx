@@ -67,13 +67,15 @@ describe("v1.9.67: o botão da inbox clássica", () => {
 });
 
 describe("v1.9.67: nenhuma tela diz mais o nome antigo", () => {
-  const ANTIGOS = /Manter por mais|Manter em negocia|Mantido em negocia/i;
+  // (Lupa 040403 o1) + o erro 403 da rota ("… mantêm em negociação.")
+  const ANTIGOS = /Manter por mais|Manter em negocia|Mantido em negocia|mantêm em negocia|keep it in negotiation/i;
   it("nem em t(\"...\"), nem em texto entre tags, nem em string de componente (comentários não contam)", () => {
     const achados: string[] = [];
     const arquivos = arquivosDeCodigo(["app", "components", "hooks", "lib"]).filter(
       (f) => /\.(tsx?|jsx?)$/.test(f) && !/\.test\.|\.spec\./.test(f),
     );
     expect(arquivos.length).toBeGreaterThan(100); // a varredura não pode sair vazia
+    expect(readFileSync("app/api/v1/iavek/esteira/manter/route.ts", "utf8")).toContain("podem manter ativo."); // o 403 com o nome novo
     for (const arquivo of arquivos) {
       const fonte = readFileSync(arquivo, "utf8");
       if (!ANTIGOS.test(fonte)) continue;

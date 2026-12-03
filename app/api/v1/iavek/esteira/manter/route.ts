@@ -51,7 +51,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     lead.sdr_user_id === eu ||
     authz.org.role === "manager" ||
     authz.org.role === "admin";
-  if (!pode) return fail("forbidden", t("Só o dono do lead, o guardião, o gerente ou o admin mantêm em negociação."), 403, { requestId });
+  if (!pode) return fail("forbidden", t("Só o dono do lead, o guardião, o gerente ou o admin podem manter ativo."), 403, { requestId });
 
   const admin = createAdminClient();
   const { data: org, error: eOrg } = await admin.from("organizations").select("settings").eq("id", orgId).maybeSingle();

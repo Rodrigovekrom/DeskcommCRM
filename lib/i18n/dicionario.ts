@@ -12060,7 +12060,7 @@ export const DICIONARIO: Traducoes = {
   "Segura o lead por mais 72h antes de ir para o follow-up. Pode renovar.": { es: "Retiene el lead 72h más antes de pasar al seguimiento. Se puede renovar." },
   "Cliente respondeu: {tempo}": { es: "El cliente respondió: {tempo}" },
   "Mantido ativo: {tempo}": { es: "Mantenido activo: {tempo}" },
-  "Só o dono do lead, o guardião, o gerente ou o admin mantêm em negociação.": { es: "Solo el dueño del lead, el guardián, el gerente o el admin lo mantienen en negociación." },
+  "Só o dono do lead, o guardião, o gerente ou o admin podem manter ativo.": { es: "Solo el dueño del lead, el guardián, el gerente o el admin pueden mantenerlo activo." },
   "Este lead não está nas 72h.": { es: "Este lead no está en las 72h." },
   "Pediram ajuda: {nome} é seu agora.": { es: "Pidieron ayuda: {nome} ahora es tuyo." },
   "Pediram ajuda no seu lead {nome}: ele segue com o dono.": { es: "Pidieron ayuda en tu lead {nome}: sigue con su dueño." },
