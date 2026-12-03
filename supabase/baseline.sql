@@ -50936,20 +50936,34 @@ alter table public.crm_leads add column if not exists esteira_passou_em timestam
 comment on column public.crm_leads.esteira_passou_em is
   'ia.vek v1.9.62 (0647, CRM-497): quando o lead passou da entrada ao Follow-up por vencer as 72h (o mesmo lead, sem clone). Uma 2ª passagem regrava; a anterior fica em source_metadata.passagem e na linha do tempo.';
 
--- 2. o evento: o mesmo corpo vigente (baseline, a versão do dono agente), com o sinal administrativo na frente.
+-- 2. o evento: o corpo VIVO da produção (a 0581 do UPSTREAM, 20261007011236_0581_desfecho_do_negocio_so_nasce_do_negocio,
+--    commit 79f75e2b0, que está no banco mas não estava no repo iavek: lido em 03/12, ler-funcao-viva a1698f43, md5
+--    eb757bf7), com o sinal administrativo ANTES do sinal deskcomm.desfecho_pelo_negocio (o retorno cedo não deixa a
+--    chave ligada). (v1.9.69b; antes o corpo era o do baseline velho, SEM o sinal da 0581: com a reserva 42501 do
+--    emit_event, ganhar/perder/reabrir/trocar o dono pela tela falharia.)
 create or replace function public.fn_emit_event_on_lead_change() returns trigger
     language plpgsql
     set search_path to 'public', 'pg_temp'
     as $$
+declare
+  v_antes text;
 begin
   if tg_op = 'INSERT' then
     return new;
   end if;
 
   -- ia.vek 0647 (CRM-497): a mudança ADMINISTRATIVA (o roteiro de dado, com SET LOCAL) não é um fato de negócio novo.
+  -- (v1.9.69b) antes de ligar o sinal da 0581: o retorno cedo não deixa a chave de transação ligada.
   if coalesce(current_setting('iavek.mudanca_administrativa', true), '') = 'sim' then
     return new;
   end if;
+
+  -- O negócio se anuncia: `auth.uid()` segue preenchido aqui (o UPDATE veio da
+  -- sessão de quem moveu o card), e sem este sinal a reserva do `emit_event`
+  -- calaria o próprio gatilho. A chave é de transação e volta ao valor anterior
+  -- antes do `return` — a janela é este corpo, não o resto da transação.
+  v_antes := current_setting('deskcomm.desfecho_pelo_negocio', true);
+  perform set_config('deskcomm.desfecho_pelo_negocio', 'on', true);
 
   if new.status is distinct from old.status then
     if new.status = 'won' then
@@ -50974,6 +50988,7 @@ begin
         'owner_kind', new.owner_kind));
   end if;
 
+  perform set_config('deskcomm.desfecho_pelo_negocio', coalesce(v_antes, ''), true);
   return new;
 end$$;
 
