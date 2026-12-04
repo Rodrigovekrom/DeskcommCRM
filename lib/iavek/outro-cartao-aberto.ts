@@ -78,14 +78,17 @@ export async function outroCartaoAbertoDoContato(
 }
 
 /**
- * Para cada lead do quadro, o OUTRO cartão aberto do mesmo cliente (o mais recente), se houver. Uma ida ao banco por
- * lote de contatos. Um mapa vazio quando nenhum cliente tem 2 abertos.
+ * Para cada lead ABERTO do quadro, o OUTRO cartão aberto do mesmo cliente (o mais recente), se houver. Uma ida ao banco
+ * por lote de contatos. Um mapa vazio quando nenhum cliente tem 2 abertos.
+ * v1.9.71c (Maestro 214604, decisão do Rodrigo): só o cartão ABERTO leva a marca. Ganho/Perdido não (no canário, 485 de
+ * 858 marcas eram de fechados: o cliente voltou e tem cartão novo, o que é o normal). Status ausente = não marca.
  */
 export async function outrosCartoesAbertos(
   admin: SupabaseClient,
   orgId: string,
-  leads: ReadonlyArray<{ id: string; contact_id: string | null }>,
+  todos: ReadonlyArray<{ id: string; contact_id: string | null; status?: string | null }>,
 ): Promise<Map<string, OutroCartao>> {
+  const leads = todos.filter((l) => l.status === "open");
   const contatos = [...new Set(leads.map((l) => l.contact_id).filter((c): c is string => !!c))];
   const porContato = new Map<string, LinhaAberta[]>();
   for (let i = 0; i < contatos.length; i += LOTE) {

@@ -88,13 +88,25 @@ describe("v1.9.71: o outro cartão aberto do mesmo cliente", () => {
 
   it("o quadro: cada um dos 2 abertos aponta para o outro; cliente com 1 aberto fica sem marca", async () => {
     const m = await outrosCartoesAbertos(adminFalso(LINHAS), ORG, [
-      { id: LEAD_A, contact_id: CONTATO },
-      { id: LEAD_B, contact_id: CONTATO },
-      { id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", contact_id: OUTRO_CONTATO },
+      { id: LEAD_A, contact_id: CONTATO, status: "open" },
+      { id: LEAD_B, contact_id: CONTATO, status: "open" },
+      { id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", contact_id: OUTRO_CONTATO, status: "open" },
     ]);
     expect(m.get(LEAD_A)?.lead_id).toBe(LEAD_B);
     expect(m.get(LEAD_B)?.lead_id).toBe(LEAD_A);
     expect(m.size).toBe(2);
+  });
+
+  it("(71c, Maestro 214604) só o cartão ABERTO leva a marca: o Perdido/Ganho e o sem status não", async () => {
+    const m = await outrosCartoesAbertos(adminFalso(LINHAS), ORG, [
+      { id: LEAD_A, contact_id: CONTATO, status: "open" },
+      { id: LEAD_C, contact_id: CONTATO, status: "lost" },
+      { id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", contact_id: CONTATO, status: "won" },
+      { id: "ffffffff-ffff-4fff-8fff-ffffffffffff", contact_id: CONTATO },
+    ]);
+    expect(m.get(LEAD_A)?.lead_id).toBe(LEAD_B);
+    expect(m.has(LEAD_C)).toBe(false);
+    expect(m.size).toBe(1);
   });
 });
 
