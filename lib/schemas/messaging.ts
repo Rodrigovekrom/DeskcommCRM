@@ -145,6 +145,11 @@ export type ClaimConversationInput = z.infer<typeof claimConversationSchema>;
 export const transferConversationSchema = z.object({
   to_user_id: z.string().uuid(),
   reason: z.string().trim().min(1).max(500).optional(),
+  /**
+   * ia.vek v1.9.71: a transferência feita A PARTIR DE UM CARTÃO do quadro manda o lead do cartão: ele passa a quem
+   * recebe, mesmo que a conversa já fosse dessa pessoa. Pela Caixa de entrada (sem cartão), não vem.
+   */
+  lead_id: z.string().uuid().optional(),
 });
 
 export type TransferConversationInput = z.infer<typeof transferConversationSchema>;

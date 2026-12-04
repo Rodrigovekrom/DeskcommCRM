@@ -154,5 +154,42 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     payload: { to_user_id: input.to_user_id },
   });
 
-  return ok(conv, { requestId });
+  // ia.vek v1.9.71 (69.1, desenho aprovado pelo Rodrigo em 04/12): a transferência feita A PARTIR DE UM CARTÃO passa
+  // também o DONO desse cartão, mesmo que a conversa já fosse de quem recebe (o caso de 04/12: o gatilho 0579 só leva
+  // os leads do dono ANTERIOR da conversa; "vendedor -> vendedor" não mexia no cartão do gerente). Só o lead ABERTO do
+  // MESMO contato da conversa, pela sessão de quem transfere (a RLS decide se pode), com a trava otimista no dono de
+  // antes. Os gatilhos de crm_leads seguem iguais: o aviso 'lead_passado' a quem recebe, como em toda troca de dono.
+  // Nada de mensagem ao cliente. Falha aqui NÃO desfaz a transferência da conversa: a resposta diz o que houve.
+  let cartao: { lead_id: string; passou: boolean; motivo?: string } | undefined;
+  if (input.lead_id) {
+    const { data: doCartao } = await supabase
+      .from("crm_leads")
+      .select("id, contact_id, status, owner_user_id")
+      .eq("id", input.lead_id)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    const l = doCartao as { id: string; contact_id: string | null; status: string; owner_user_id: string | null } | null;
+    if (!l) cartao = { lead_id: input.lead_id, passou: false, motivo: "lead_nao_encontrado" };
+    else if (l.contact_id !== conv.contact_id) cartao = { lead_id: l.id, passou: false, motivo: "outro_contato" };
+    else if (l.status !== "open") cartao = { lead_id: l.id, passou: false, motivo: "lead_fechado" };
+    else if (l.owner_user_id === input.to_user_id) cartao = { lead_id: l.id, passou: true, motivo: "ja_era_dele" };
+    else {
+      let q = supabase
+        .from("crm_leads")
+        .update({ owner_user_id: input.to_user_id, owner_agent_id: null, owner_kind: "user", assigned_at: new Date().toISOString() })
+        .eq("id", l.id)
+        .eq("organization_id", orgId)
+        .eq("status", "open");
+      q = l.owner_user_id === null ? q.is("owner_user_id", null) : q.eq("owner_user_id", l.owner_user_id);
+      const { data: mudou, error: errCartao } = await q.select("id");
+      cartao = errCartao
+        ? { lead_id: l.id, passou: false, motivo: "erro" }
+        : (mudou ?? []).length === 1
+          ? { lead_id: l.id, passou: true }
+          : { lead_id: l.id, passou: false, motivo: "dono_mudou_ou_sem_permissao" };
+      if (errCartao) console.error("[conversation.transfer] o cartão não passou", errCartao.message);
+    }
+  }
+
+  return ok(cartao ? { ...conv, cartao } : conv, { requestId });
 }

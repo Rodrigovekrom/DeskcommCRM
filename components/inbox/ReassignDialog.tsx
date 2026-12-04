@@ -32,6 +32,8 @@ export type AbaDeTransferencia = "atendente" | "numero";
 
 interface Props {
   conversationId: string;
+  /** ia.vek v1.9.71: aberto a partir de um cartão do quadro: o lead do cartão passa junto a quem recebe. */
+  leadId?: string;
   open: boolean;
   onOpenChange: (v: boolean) => void;
   /** Aba em que o diálogo abre. A faixa de número fora do ar abre em "numero". */
@@ -68,6 +70,7 @@ const ROLE_LABEL: Record<string, string> = {
  */
 export function ReassignDialog({
   conversationId,
+  leadId,
   open,
   onOpenChange,
   abaInicial = "atendente",
@@ -230,6 +233,7 @@ export function ReassignDialog({
                   conversation_id: conversationId,
                   to_user_id: toUserId,
                   reason: reason.trim() || undefined,
+                  ...(leadId ? { lead_id: leadId } : {}),
                 },
                 { onSuccess: () => close(false) },
               )

@@ -18,6 +18,10 @@ import { type NextRequest } from "next/server";
 import { fail, ok } from "@/lib/api/wrappers";
 import { loadAuthUser } from "@/lib/auth/server";
 import { leiturasDoQuadro } from "@/lib/iavek/leitura-da-conversa";
+import { outrosCartoesAbertos } from "@/lib/iavek/outro-cartao-aberto";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isServiceRoleConfigured } from "@/lib/audit";
+import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { traduzir } from "@/lib/i18n/dicionario";
 import {
   roteiaProximasAcoes,
@@ -448,6 +452,42 @@ async function withNextActions(
 }
 
 /**
+ * ia.vek v1.9.71: a marca "este cliente tem outro cartão aberto". O outro costuma ser de OUTRA pessoa (a RLS o
+ * esconderia), então lê com o client de SERVIÇO, filtrado pela org, e devolve só o id, o funil e o dono. Sem service
+ * role, nenhuma marca (o quadro não quebra por ela).
+ */
+async function withOutroCartaoAberto(
+  organizationId: string,
+  leads: Lead[],
+): Promise<{ leads: Lead[]; error: string | null }> {
+  if (!isServiceRoleConfigured() || leads.length === 0) return { leads, error: null };
+  try {
+    const mapa = await outrosCartoesAbertos(createAdminClient(), organizationId, leads);
+    if (mapa.size === 0) return { leads, error: null };
+    const nomes = await nomesDosAtendentes([...mapa.values()].map((o) => o.owner_user_id));
+    return {
+      leads: leads.map((lead) => {
+        const o = mapa.get(lead.id);
+        return o
+          ? {
+              ...lead,
+              outro_cartao_aberto: {
+                lead_id: o.lead_id,
+                pipeline_id: o.pipeline_id,
+                owner_user_id: o.owner_user_id,
+                dono_nome: o.owner_user_id ? (nomes.get(o.owner_user_id) ?? null) : null,
+              },
+            }
+          : lead;
+      }),
+      error: null,
+    };
+  } catch (err) {
+    return { leads, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
  * ia.vek v1.9.25: junta, lead a lead, os campos que cada leitura acrescentou. Cada uma devolve a
  * MESMA lista, na mesma ordem, com campos próprios; se alguma mudou o tamanho, é defeito.
  */
@@ -560,11 +600,11 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       (lado === null || idsVisiveis.has(l.stage_id)),
   );
 
-  // ia.vek v1.9.25: as cinco leituras que completam o cartão são INDEPENDENTES (cada uma junta
+  // ia.vek v1.9.25: as leituras que completam o cartão são INDEPENDENTES (cada uma junta
   // campos próprios ao mesmo lead) e corriam uma depois da outra: cada ida ao banco somava. Agora
   // correm juntas e o resultado é juntado por posição. Medido no canário: o quadro levava ~1,2 s.
   const orgId = (pipeline as Pipeline).organization_id;
-  const [comDono, comAcao, comScore, comConversa, comMarcadores] = await Promise.all([
+  const [comDono, comAcao, comScore, comConversa, comMarcadores, comOutroCartao] = await Promise.all([
     withOwnerAgents(supabase, orgId, leadsVisiveis),
     supabase
       .from("crm_pipelines")
@@ -578,8 +618,10 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     withScores(supabase, orgId, leadsVisiveis),
     withConversas(supabase, orgId, leadsVisiveis),
     withMarcadoresDoContato(supabase, orgId, leadsVisiveis),
+    withOutroCartaoAberto(orgId, leadsVisiveis),
   ]);
-  const erroDoQuadro = comDono.error ?? comAcao.error ?? comScore.error ?? comConversa.error ?? comMarcadores.error;
+  const erroDoQuadro =
+    comDono.error ?? comAcao.error ?? comScore.error ?? comConversa.error ?? comMarcadores.error ?? comOutroCartao.error;
   if (erroDoQuadro) return fail("internal_error", erroDoQuadro, 500, { requestId });
   const juntos = juntarPorPosicao(leadsVisiveis, [
     comDono.leads,
@@ -587,6 +629,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     comScore.leads,
     comConversa.leads,
     comMarcadores.leads,
+    comOutroCartao.leads,
   ]);
 
   // CRM-244 (Fase 2): as não lidas DE QUEM PEDE e, para o admin, o "já vi". Só as conversas que

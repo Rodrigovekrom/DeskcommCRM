@@ -31,6 +31,8 @@ import {
 import { encerraDemanda } from "@/lib/leads/encerramento";
 import { mesclarSourceMetadata } from "@/lib/leads/mesclar-source-metadata";
 import { conversaSegueODono } from "@/lib/iavek/conversa-segue-o-dono";
+import { outroCartaoAbertoDoContato } from "@/lib/iavek/outro-cartao-aberto";
+import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { RECUSA_DE_TROCA_DE_FUNIL } from "@/lib/leads/clonar-para-funil";
 import { modoDeReabertura, recusaReabertura } from "@/lib/leads/reabertura";
 import {
@@ -269,6 +271,39 @@ export async function POST(
       422,
       { requestId, details: { de_status: deStatus } },
     );
+  }
+  // ia.vek v1.9.71 (69.1, desenho aprovado pelo Rodrigo em 04/12): "um cartão por cliente". Reabrir um cartão cujo
+  // cliente JÁ tem OUTRO aberto (qualquer funil) é RECUSADO, com o ponteiro para o cartão aberto: a tela oferece
+  // "Abrir esse cartão". Exceção (v1.9.59.2): o clone DIRETO da passagem (`movido_para`), que este mesmo reabrir fecha
+  // logo abaixo (`fecharCloneDaPassagem`), não conta. Antes da escrita: nada muda quando recusa.
+  if (reabrindo) {
+    const cloneDireto =
+      deStatus === "lost" && leadAtual.lost_reason === MOTIVO_DA_TRANSFERENCIA
+        ? (leadAtual.source_metadata?.movido_para as { lead_id?: unknown } | undefined)?.lead_id
+        : undefined;
+    let outro: Awaited<ReturnType<typeof outroCartaoAbertoDoContato>>;
+    try {
+      outro = await outroCartaoAbertoDoContato(createAdminClient(), {
+        orgId: lead.organization_id,
+        leadId,
+        contactId: (lead as { contact_id?: string | null }).contact_id,
+        ignorar: typeof cloneDireto === "string" ? [cloneDireto] : [],
+      });
+    } catch (err) {
+      return fail("internal_error", err instanceof Error ? err.message : String(err), 500, { requestId });
+    }
+    if (outro) {
+      const nomes = await nomesDosAtendentes([outro.owner_user_id]);
+      return fail(
+        "cliente_ja_tem_cartao_aberto",
+        t("Este cliente já tem outro cartão aberto. Abra esse cartão para continuar o atendimento."),
+        409,
+        {
+          requestId,
+          details: { ...outro, dono_nome: outro.owner_user_id ? (nomes.get(outro.owner_user_id) ?? null) : null },
+        },
+      );
+    }
   }
   // O `closed_at` de ANTES da escrita: é dele em diante que se procuram as tarefas que o fechamento cancelou
   // (na venda da loja ele é a DATA da venda, nunca depois da escrita do ganho: as canceladas ficam dentro).

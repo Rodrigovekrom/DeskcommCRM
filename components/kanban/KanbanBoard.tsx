@@ -193,6 +193,26 @@ export function KanbanBoard({
     onAgendadoSemHorario: setAgendarAntes,
     // o servidor pediu o motivo (ex.: o Desfazer de uma perda): a mesma janela, com o mesmo movimento
     onMotivoDaReabertura: setReaberturaPendente,
+    // ia.vek v1.9.71: o cliente já tem outro cartão aberto: o reabrir NÃO acontece; o aviso leva ao cartão aberto.
+    onClienteJaTemCartao: (outro) => {
+      setReaberturaPendente(null);
+      const href = `/app/pipelines/${outro.pipeline_id}?abrir=${outro.lead_id}`;
+      toast.error(
+        outro.dono_nome
+          ? `${t("Este cliente já tem outro cartão aberto")} (${t("com")} ${outro.dono_nome}).`
+          : `${t("Este cliente já tem outro cartão aberto")}.`,
+        {
+          duration: 12000,
+          action: {
+            label: t("Abrir esse cartão"),
+            onClick: () => {
+              if (outro.pipeline_id === pipelineId) abrirConversaNoQuadro(outro.lead_id);
+              else window.location.assign(href);
+            },
+          },
+        },
+      );
+    },
   });
   const { data: members } = useAssignableMembers(true);
   const ownerNames = useMemo(

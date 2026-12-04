@@ -80,6 +80,20 @@ interface OpcoesDeMove {
    * venda cai aqui, e a tela decide pelo status do lead se a janela é a do Perdido ou a do Vendido).
    */
   onMotivoDaReabertura?: (args: MoveArgs) => void;
+  /**
+   * ia.vek v1.9.71: reabrir um cartão cujo cliente JÁ tem outro aberto é recusado (`cliente_ja_tem_cartao_aberto`, 409),
+   * com o ponteiro para o cartão aberto. A tela mostra o aviso com "Abrir esse cartão". Sem esta opção, cai no toast.
+   */
+  onClienteJaTemCartao?: (outro: OutroCartaoDaRecusa, args: MoveArgs) => void;
+}
+
+/** O ponteiro que a recusa `cliente_ja_tem_cartao_aberto` devolve em `details`. */
+export interface OutroCartaoDaRecusa {
+  lead_id: string;
+  pipeline_id: string;
+  stage_id: string;
+  owner_user_id: string | null;
+  dono_nome: string | null;
 }
 
 /** O que a recusa da trava da loja devolve: o lead e os rótulos do que falta. */
@@ -166,6 +180,22 @@ export function useMoveCard(pipelineId: string, opcoes: OpcoesDeMove = {}) {
       // perguntar. O rollback acima já devolveu o card; o reenvio parte do
       // MESMO `expected_updated_at`, porque a recusa veio antes de qualquer
       // escrita — não há segundo carimbo para recolher.
+      if (err instanceof ApiError && err.code === "cliente_ja_tem_cartao_aberto" && opcoes.onClienteJaTemCartao) {
+        const d = (err.details ?? {}) as Partial<OutroCartaoDaRecusa>;
+        if (typeof d.lead_id === "string" && typeof d.pipeline_id === "string") {
+          opcoes.onClienteJaTemCartao(
+            {
+              lead_id: d.lead_id,
+              pipeline_id: d.pipeline_id,
+              stage_id: typeof d.stage_id === "string" ? d.stage_id : "",
+              owner_user_id: typeof d.owner_user_id === "string" ? d.owner_user_id : null,
+              dono_nome: typeof d.dono_nome === "string" ? d.dono_nome : null,
+            },
+            args,
+          );
+          return;
+        }
+      }
       if (err instanceof ApiError && err.code === "motivo_da_reabertura_obrigatorio" && opcoes.onMotivoDaReabertura) {
         opcoes.onMotivoDaReabertura(args);
         return;

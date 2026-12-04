@@ -72,6 +72,8 @@ interface Props {
    * Nesse modo, o cabeçalho não repete esses 5. A Entrada (`"entrada"`, o padrão) fica exatamente como era.
    */
   modo?: "entrada" | "no-quadro";
+  /** ia.vek v1.9.71: no quadro, o lead do cartão aberto: o "Transferir" passa também o dono dele. */
+  leadId?: string;
 }
 
 /**
@@ -108,6 +110,7 @@ export function ConversationHeader({
   botaoBuscaRef,
   antesDeEncerrar,
   modo = "entrada",
+  leadId,
 }: Props) {
   const t = useT();
   const noQuadro = modo === "no-quadro";
@@ -520,6 +523,7 @@ export function ConversationHeader({
       </div>
       <ReassignDialog
         conversationId={conversation.id}
+        leadId={modo === "no-quadro" ? leadId : undefined}
         open={reassignOpen}
         onOpenChange={setReassignOpen}
         numero={

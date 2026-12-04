@@ -46,6 +46,9 @@ export const TEXTOS_DO_CARTAO = {
   abrirLead: "Abrir o lead completo ›",
   conversa: "Abrir conversa",
   semDono: "Sem dono",
+  outroCartao: "Outro cartão aberto",
+  outroCartaoTitulo: "Este cliente tem outro cartão aberto",
+  com: "com",
   comecar: "Começar",
   semContato: "Sem contato",
   fechar: "toque fora para fechar",
@@ -250,6 +253,21 @@ export function CartaoCompactoIavek({
               +{outrasEtiquetas.length}
             </span>
           )}
+        </div>
+      )}
+
+      {/* v1.9.71: "um cartão por cliente": o cliente tem OUTRO cartão aberto (o problema fica à vista, não escondido) */}
+      {lead.outro_cartao_aberto && (
+        <div
+          className="flex min-w-0 items-center gap-1 text-[11px] leading-4 text-amber-700 dark:text-amber-400"
+          data-testid="outro-cartao-aberto"
+          title={
+            lead.outro_cartao_aberto.dono_nome
+              ? `${t(TEXTOS_DO_CARTAO.outroCartaoTitulo)} (${t(TEXTOS_DO_CARTAO.com)} ${lead.outro_cartao_aberto.dono_nome})`
+              : t(TEXTOS_DO_CARTAO.outroCartaoTitulo)
+          }
+        >
+          <span className="min-w-0 truncate rounded-full border border-amber-500/60 px-1.5">{t(TEXTOS_DO_CARTAO.outroCartao)}</span>
         </div>
       )}
 

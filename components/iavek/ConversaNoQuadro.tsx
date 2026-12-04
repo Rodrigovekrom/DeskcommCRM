@@ -280,6 +280,7 @@ function PainelDaConversa({
           onAbrirConversa={onAbrirConversa}
           antesDeEncerrar={(acao) => garantir(conversa, acao)}
           modo="no-quadro"
+          leadId={lead.id}
         />
         <div className="min-h-0 flex-1 overflow-hidden">
           <ChatThread

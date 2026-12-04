@@ -95,6 +95,11 @@ export interface Lead {
     nao_lidas?: number;
     ja_vi?: boolean;
   } | null;
+  /**
+   * ia.vek v1.9.71 (a marca do "um cartão por cliente"): o OUTRO cartão aberto do mesmo cliente, quando há (o quadro lê
+   * com o client de serviço, filtrado pela org: o outro costuma ser de outra pessoa). Ausente = não há.
+   */
+  outro_cartao_aberto?: { lead_id: string; pipeline_id: string; owner_user_id: string | null; dono_nome: string | null };
   score?: {
     probability: number;
     reason: string;
