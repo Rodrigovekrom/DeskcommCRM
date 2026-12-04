@@ -79,6 +79,13 @@ describe("v1.9.71: o outro cartão aberto do mesmo cliente", () => {
     expect(await outroCartaoAbertoDoContato(adminFalso(LINHAS), { orgId: ORG, leadId: LEAD_A, contactId: null })).toBeNull();
   });
 
+  it("(Lupa 191219) ignorar com funil: só ignora se a linha estiver NESSE funil; funil nulo nunca ignora", async () => {
+    const base = { orgId: ORG, leadId: LEAD_A, contactId: CONTATO };
+    expect(await outroCartaoAbertoDoContato(adminFalso(LINHAS), { ...base, ignorar: [{ lead_id: LEAD_B, so_no_funil: "p1" }] })).toBeNull();
+    expect((await outroCartaoAbertoDoContato(adminFalso(LINHAS), { ...base, ignorar: [{ lead_id: LEAD_B, so_no_funil: "p-fu" }] }))?.lead_id).toBe(LEAD_B);
+    expect((await outroCartaoAbertoDoContato(adminFalso(LINHAS), { ...base, ignorar: [{ lead_id: LEAD_B, so_no_funil: null }] }))?.lead_id).toBe(LEAD_B);
+  });
+
   it("o quadro: cada um dos 2 abertos aponta para o outro; cliente com 1 aberto fica sem marca", async () => {
     const m = await outrosCartoesAbertos(adminFalso(LINHAS), ORG, [
       { id: LEAD_A, contact_id: CONTATO },

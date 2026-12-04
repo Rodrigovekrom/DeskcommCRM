@@ -77,6 +77,8 @@ function consulta(estado: Estado, tabela: string, op: Chamada["op"], payload?: R
     if (tabela === "crm_leads" && op === "update") return { data: { id: LEAD_ID }, error: null };
     if (tabela === "crm_stages") return { data: ETAPAS[String(val("id"))] ?? null, error: null };
     if (tabela === "crm_pipelines") return { data: { settings: {} }, error: null };
+    // v1.9.71 (Lupa 191219): o Follow-up da esteira da org (o clone direto só não conta se estiver nele)
+    if (tabela === "organizations") return { data: { settings: { esteira: { followup: { pipeline_id: FU_PIPELINE } } } }, error: null };
     if (tabela === "crm_lead_activities") return { data: estado.canceladas, error: null };
     if (tabela === "crm_tasks" && op === "update") {
       const ids = (val("id") as string[]) ?? [];
@@ -152,6 +154,7 @@ const mover = (corpo: Record<string, unknown>) => POST(pedido(corpo), { params: 
 const updatesDoLead = (e: Estado) => e.chamadas.filter((c) => c.tabela === "crm_leads" && c.op === "update");
 
 const OUTRO_LEAD = "77777777-7777-4777-8777-777777777777";
+const FU_PIPELINE = "99999999-9999-4999-8999-99999999fafa";
 const DONO_OUTRO = "99999999-9999-4999-8999-999999999999";
 
 describe("v1.9.71: reabrir com o cliente já tendo outro cartão aberto", () => {
@@ -188,10 +191,12 @@ describe("v1.9.71: reabrir com o cliente já tendo outro cartão aberto", () => 
     });
   });
 
-  it("perdido PELA PASSAGEM: o clone direto (movido_para) vai em ignorar (o reabrir o fecha, regra do v1.9.59.2)", async () => {
+  it("perdido PELA PASSAGEM: o clone direto (movido_para) vai em ignorar SÓ no funil de Follow-up (o reabrir o fecha só lá)", async () => {
     estado.lead = { ...leadPerdido(), lost_reason: "moved_to_another_pipeline", source_metadata: { movido_para: { lead_id: OUTRO_LEAD } } };
     await mover({ stage_id: ABERTA, motivo_reabertura: "O cliente voltou a falar" });
-    expect(vi.mocked(outroCartaoAbertoDoContato).mock.calls[0]?.[1]).toMatchObject({ ignorar: [OUTRO_LEAD] });
+    expect(vi.mocked(outroCartaoAbertoDoContato).mock.calls[0]?.[1]).toMatchObject({
+      ignorar: [{ lead_id: OUTRO_LEAD, so_no_funil: FU_PIPELINE }],
+    });
   });
 
   it("perdido por OUTRO motivo (ex.: o 'other' do 04/12): o movido_para NÃO é ignorado", async () => {
@@ -210,5 +215,37 @@ describe("v1.9.71: reabrir com o cliente já tendo outro cartão aberto", () => 
     estado.lead = { ...leadPerdido(), status: "open", stage_id: OUTRA_ABERTA, lost_reason: null, closed_at: null };
     await mover({ stage_id: ABERTA });
     expect(vi.mocked(outroCartaoAbertoDoContato)).not.toHaveBeenCalled();
+  });
+
+  it("⭐ (Lupa 191219) clone direto aberto FORA do Follow-up: CONTA, e o reabrir é recusado apontando para ele", async () => {
+    const real = await vi.importActual<typeof import("@/lib/iavek/outro-cartao-aberto")>("@/lib/iavek/outro-cartao-aberto");
+    const linhas = (funil: string) => [
+      { id: OUTRO_LEAD, organization_id: ORG_ID, contact_id: "66666666-6666-4666-8666-666666666666", status: "open", pipeline_id: funil, stage_id: ABERTA, owner_user_id: DONO_OUTRO, updated_at: "2026-12-04T10:00:00Z" },
+    ];
+    const adminCom = (funil: string) =>
+      ({
+        from: () => {
+          const q: Record<string, unknown> = {};
+          q.select = () => q;
+          q.eq = () => q;
+          q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: linhas(funil), error: null }).then(ok);
+          return q;
+        },
+      }) as never;
+    estado.lead = { ...leadPerdido(), lost_reason: "moved_to_another_pipeline", source_metadata: { movido_para: { lead_id: OUTRO_LEAD } } };
+
+    // o clone está em OUTRO funil (não no Follow-up): conta -> 409 apontando para ele
+    vi.mocked(outroCartaoAbertoDoContato).mockImplementation((_a, p) => real.outroCartaoAbertoDoContato(adminCom(PIPELINE_ID), p));
+    const res = await mover({ stage_id: ABERTA, motivo_reabertura: "O cliente voltou a falar" });
+    expect(res.status).toBe(409);
+    const corpo = (await res.json()) as { error?: { code?: string; details?: Record<string, unknown> } };
+    expect(corpo.error?.code).toBe("cliente_ja_tem_cartao_aberto");
+    expect(corpo.error?.details?.lead_id).toBe(OUTRO_LEAD);
+    expect(updatesDoLead(estado)).toHaveLength(0);
+
+    // o MESMO clone no Follow-up: não conta (o reabrir o fecha) -> reabre
+    vi.mocked(outroCartaoAbertoDoContato).mockImplementation((_a, p) => real.outroCartaoAbertoDoContato(adminCom(FU_PIPELINE), p));
+    const res2 = await mover({ stage_id: ABERTA, motivo_reabertura: "O cliente voltou a falar" });
+    expect(res2.status).toBe(200);
   });
 });

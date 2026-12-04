@@ -274,8 +274,8 @@ export async function POST(
   }
   // ia.vek v1.9.71 (69.1, desenho aprovado pelo Rodrigo em 04/12): "um cartão por cliente". Reabrir um cartão cujo
   // cliente JÁ tem OUTRO aberto (qualquer funil) é RECUSADO, com o ponteiro para o cartão aberto: a tela oferece
-  // "Abrir esse cartão". Exceção (v1.9.59.2): o clone DIRETO da passagem (`movido_para`), que este mesmo reabrir fecha
-  // logo abaixo (`fecharCloneDaPassagem`), não conta. Antes da escrita: nada muda quando recusa.
+  // "Abrir esse cartão". Exceção (v1.9.59.2): o clone DIRETO da passagem (`movido_para`) NO FOLLOW-UP, que este mesmo
+  // reabrir fecha logo abaixo (`fecharCloneDaPassagem`), não conta. Antes da escrita: nada muda quando recusa.
   if (reabrindo) {
     const cloneDireto =
       deStatus === "lost" && leadAtual.lost_reason === MOTIVO_DA_TRANSFERENCIA
@@ -283,11 +283,26 @@ export async function POST(
         : undefined;
     let outro: Awaited<ReturnType<typeof outroCartaoAbertoDoContato>>;
     try {
-      outro = await outroCartaoAbertoDoContato(createAdminClient(), {
+      const admin = createAdminClient();
+      // (Lupa 191219) o clone direto só não conta se estiver no Follow-up da esteira: é só aí que o
+      // `fecharCloneDaPassagem` o fecha. Fora dele (medido: 16 na produção), ele conta e o reabrir é recusado.
+      let followup: string | null = null;
+      if (typeof cloneDireto === "string") {
+        const { data: org } = await admin
+          .from("organizations")
+          .select("settings")
+          .eq("id", lead.organization_id)
+          .maybeSingle();
+        const fu = (((org as { settings?: Record<string, unknown> | null } | null)?.settings ?? {}).esteira as
+          | { followup?: { pipeline_id?: unknown } }
+          | undefined)?.followup?.pipeline_id;
+        followup = typeof fu === "string" ? fu : null;
+      }
+      outro = await outroCartaoAbertoDoContato(admin, {
         orgId: lead.organization_id,
         leadId,
         contactId: (lead as { contact_id?: string | null }).contact_id,
-        ignorar: typeof cloneDireto === "string" ? [cloneDireto] : [],
+        ignorar: typeof cloneDireto === "string" ? [{ lead_id: cloneDireto, so_no_funil: followup }] : [],
       });
     } catch (err) {
       return fail("internal_error", err instanceof Error ? err.message : String(err), 500, { requestId });

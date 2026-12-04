@@ -8,7 +8,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * Daqui em diante:
  *  - REABRIR um cartão cujo cliente JÁ tem outro aberto (em qualquer funil, por qualquer caminho) é RECUSADO, com o
  *    ponteiro para o cartão aberto (`outroCartaoAbertoDoContato`). A única exceção é a do v1.9.59.2: o clone DIRETO da
- *    passagem (`movido_para`), que o próprio reabrir fecha (`fecharCloneDaPassagem`), não conta;
+ *    passagem (`movido_para`) que está no Follow-up da esteira, que o próprio reabrir fecha (`fecharCloneDaPassagem`),
+ *    não conta. Fora do Follow-up ele conta (o reabrir não o fecharia). Risco que fica: se o `fecharCloneDaPassagem`
+ *    LANÇAR, o catch dele só loga, e ficam 2 abertos; o selo do quadro mostra;
  *  - o quadro marca o cartão cujo cliente tem OUTRO aberto (`outrosCartoesAbertos`), para o problema não ficar escondido.
  *
  * Client de SERVIÇO, sempre filtrado pela organização: o outro cartão costuma ser de OUTRA pessoa, que a RLS esconderia
@@ -43,7 +45,17 @@ function maisRecentePrimeiro(a: LinhaAberta, b: LinhaAberta): number {
  */
 export async function outroCartaoAbertoDoContato(
   admin: SupabaseClient,
-  p: { orgId: string; leadId: string; contactId: string | null | undefined; ignorar?: ReadonlyArray<string> },
+  p: {
+    orgId: string;
+    leadId: string;
+    contactId: string | null | undefined;
+    /**
+     * Os que NÃO contam. Um id puro: sempre ignorado. `{ lead_id, so_no_funil }`: ignorado SÓ se a linha achada estiver
+     * nesse funil (Lupa 191219: o clone direto da passagem só é fechado pelo reabrir quando está no Follow-up da esteira;
+     * fora dele, ele CONTA, senão o cliente ficaria com 2 abertos). `so_no_funil` nulo: nunca ignora.
+     */
+    ignorar?: ReadonlyArray<string | { lead_id: string; so_no_funil: string | null }>;
+  },
 ): Promise<OutroCartao | null> {
   if (!p.contactId) return null;
   const { data, error } = await admin
@@ -53,9 +65,14 @@ export async function outroCartaoAbertoDoContato(
     .eq("contact_id", p.contactId)
     .eq("status", "open");
   if (error) throw new Error(error.message);
-  const fora = new Set([p.leadId, ...(p.ignorar ?? [])]);
+  const ignorados = p.ignorar ?? [];
+  const ignora = (l: LinhaAberta) =>
+    l.id === p.leadId ||
+    ignorados.some((i) =>
+      typeof i === "string" ? i === l.id : i.lead_id === l.id && i.so_no_funil !== null && l.pipeline_id === i.so_no_funil,
+    );
   const linhas = (Array.isArray(data) ? data : []) as LinhaAberta[];
-  const outros = linhas.filter((l) => !fora.has(l.id)).sort(maisRecentePrimeiro);
+  const outros = linhas.filter((l) => !ignora(l)).sort(maisRecentePrimeiro);
   const o = outros[0];
   return o ? { lead_id: o.id, pipeline_id: o.pipeline_id, stage_id: o.stage_id, owner_user_id: o.owner_user_id } : null;
 }
