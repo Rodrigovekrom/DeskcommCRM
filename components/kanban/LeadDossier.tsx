@@ -21,6 +21,7 @@ import { ScoreSlot } from "./ScoreSlot";
 import { LeadTimeline } from "./LeadTimeline";
 import { PropostasDoNegocio } from "./PropostasDoNegocio";
 import { PassarFicha } from "@/components/iavek/PassarFicha";
+import { VoltarPara72h } from "@/components/iavek/VoltarPara72h";
 import { OwnerBadge } from "./OwnerBadge";
 import { resolveLeadOwner } from "@/lib/kanban/owner";
 import { formatValorDoNegocio, MOEDA_PADRAO } from "@/lib/money";
@@ -136,6 +137,12 @@ export function LeadDossier({
           {lead.contact_id && (
             <div>
               <BotaoLigar contatoId={lead.contact_id} telefone={lead.contact_phone} leadId={lead.id} />
+            </div>
+          )}
+          {/* ia.vek v1.9.72: o lead do Follow-up volta para o funil de 72h (só aparece quando o servidor deixa). */}
+          {open && lead.status === "open" && (
+            <div>
+              <VoltarPara72h leadId={lead.id} aoVoltar={() => onOpenChange(false)} />
             </div>
           )}
         </SheetHeader>

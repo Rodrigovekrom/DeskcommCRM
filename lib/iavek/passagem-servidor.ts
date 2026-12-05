@@ -368,6 +368,7 @@ export async function registrarPassagem(
     devolver: "O vendedor devolveu o lead ao guardião",
     trocar_vendedor: "O lead foi passado a outro vendedor",
     reativar: "O lead reativou e voltou ao guardião",
+    voltar_72h: "O lead voltou do follow-up para o funil de 72h, com o mesmo dono",
   };
   const r = await emitLeadActivity(admin, {
     organizationId: args.lead.organization_id,
@@ -416,7 +417,15 @@ export async function reativarLead(
   admin: SupabaseClient,
   ctx: HandlerCtx,
   lead: LeadDaPassagem,
-  args: { atorId: string | null; motivo: string },
+  args: {
+    atorId: string | null;
+    motivo: string;
+    /**
+     * ia.vek v1.9.72 (Rodrigo, 05/12, botão "Voltar para 72h"): a MESMA volta (mesmo lead, entrada, 72 h novas), mas
+     * o dono, o guardião e a conversa FICAM com quem já atende: nada de SDR de Follow-up, de aviso nem de transferência.
+     */
+    manterDono?: boolean;
+  },
 ): Promise<{ ok: true; novoLeadId: string; para: string | null } | { ok: false; erro: string }> {
   const { data: org, error: erroDaOrg } = await admin.from("organizations").select("settings").eq("id", lead.organization_id).maybeSingle();
   // ia.vek v1.9.14: erro de leitura não é "sem funil": dizia que a reativação não tinha para onde ir.
@@ -441,7 +450,10 @@ export async function reativarLead(
   // ia.vek v1.9.52 (CRM-254, resposta 1 do Rodrigo): se quem cuidava do lead no Follow-up é um SDR DE FOLLOW-UP ativo
   // (o dono do lead do Follow-up), ELE fica com o reativado, como dono E guardião, para passar ao vendedor como o
   // guardião faz (muda a regra de 27/10, que devolvia ao guardião de antes). Sem SDR de Follow-up, a regra de antes.
-  const guardiao = (await sdrDeFollowupQueCuidava(admin, lead)) ?? lead.sdr_user_id;
+  const manterDono = args.manterDono === true;
+  const guardiao = manterDono ? null : ((await sdrDeFollowupQueCuidava(admin, lead)) ?? lead.sdr_user_id);
+  // Quem fica com o lead depois da volta (o "para" da linha do tempo e das tarefas preservadas).
+  const ficaCom = manterDono ? lead.owner_user_id : guardiao;
   const agora = new Date().toISOString();
   // Ciclo novo: o nascimento das 72h é AGORA. O rastro da volta fica no source_metadata.
   const { data: movido, error: erroDoMove } = await admin
@@ -452,11 +464,20 @@ export async function reativarLead(
       source_metadata: {
         ...(lead.source_metadata ?? {}),
         esteira_inicio: agora,
-        volta: { em: agora, de_pipeline: lead.pipeline_id, de_etapa: lead.stage_id, de_dono: lead.owner_user_id, motivo: args.motivo },
+        volta: {
+          em: agora,
+          de_pipeline: lead.pipeline_id,
+          de_etapa: lead.stage_id,
+          de_dono: lead.owner_user_id,
+          motivo: args.motivo,
+          ...(manterDono ? { modo: "voltar_72h" } : {}),
+        },
       },
-      ...(guardiao
-        ? { owner_user_id: guardiao, owner_kind: "user", owner_agent_id: null, sdr_user_id: guardiao, assigned_at: agora }
-        : { owner_user_id: null, owner_kind: null, owner_agent_id: null }),
+      ...(manterDono
+        ? {}
+        : guardiao
+          ? { owner_user_id: guardiao, owner_kind: "user", owner_agent_id: null, sdr_user_id: guardiao, assigned_at: agora }
+          : { owner_user_id: null, owner_kind: null, owner_agent_id: null }),
     })
     .eq("organization_id", lead.organization_id)
     .eq("id", lead.id)
@@ -477,7 +498,7 @@ export async function reativarLead(
       p_motivo_automaticas: MOTIVO_DA_PASSAGEM,
       p_motivo_de_pessoa: args.atorId ? null : MOTIVO_SEM_REVISAO,
       p_preservar: args.atorId ? [] : preservadasNaPassagem(),
-      p_novo_dono: guardiao ?? null,
+      p_novo_dono: ficaCom ?? null,
     } as never);
     if (error) throw new Error(error.message);
   } catch (e) {
@@ -491,7 +512,9 @@ export async function reativarLead(
     sourceModule: "iavek_passagem",
     sourceId: lead.id,
     actor: ctx.actor,
-    reason: "Voltou para a entrada: o lead reativou e começa um ciclo novo de 72h",
+    reason: manterDono
+      ? "Voltou para o funil de 72h (botão Voltar para 72h): ciclo novo, com o mesmo dono"
+      : "Voltou para a entrada: o lead reativou e começa um ciclo novo de 72h",
     payload: {
       from_stage_id: lead.stage_id,
       to_stage_id: etapaDaVolta,
@@ -507,13 +530,13 @@ export async function reativarLead(
     await registrarPassagem(admin, {
       lead: novoLead,
       actor: ctx.actor,
-      tipo: "reativar",
+      tipo: manterDono ? "voltar_72h" : "reativar",
       de: lead.owner_user_id,
-      para: guardiao,
+      para: ficaCom,
       detalhes: { motivo: args.motivo, veio_do_lead: lead.id },
     });
   }
-  if (guardiao) {
+  if (guardiao && !manterDono) {
     await passarAConversa(admin, { orgId: lead.organization_id, contactId: lead.contact_id, para: guardiao, actor: ctx.actor, motivo: "O lead reativou e voltou ao guardião" });
     await avisoDaPassagem(admin, {
       orgId: lead.organization_id,
@@ -525,7 +548,7 @@ export async function reativarLead(
       converterOAvisoDoGatilho: true,
     });
   }
-  return { ok: true, novoLeadId: novo.id, para: guardiao };
+  return { ok: true, novoLeadId: novo.id, para: ficaCom };
 }
 
 /** O nome do cliente para o aviso de quem PERDE o lead (ele não lê mais o lead). */

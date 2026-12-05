@@ -4,7 +4,7 @@
  * GET  ?lead_id=  o RESUMO para quem recebe (campos, o que falta, as últimas
  *                 passagens) e o que QUEM ESTÁ CONECTADO pode fazer com o lead.
  * POST            uma passagem: `negociar` | `devolver` | `trocar_vendedor` |
- *                 `reativar` (regras em lib/iavek/passagem.ts). A passagem por
+ *                 `reativar` | `voltar_72h` (regras em lib/iavek/passagem.ts). A passagem por
  *                 agendamento é o "Marcar agendamento" do SDR (pedidos-de-agendamento).
  *
  * Só na loja (perfil loja de carros, fora do modo agendamento). Quem pode o
@@ -103,6 +103,8 @@ function permissoes(c: Contexto, eu: string) {
       c.loja && aberto && Boolean(c.lead.owner_user_id) && !c.noFollowup &&
       podeTrocarVendedor({ souGuardiao, souGestor: c.souGestor, dentroDas72h: c.dentroDas72h }),
     reativar: c.loja && aberto && c.noFollowup && (souGuardiao || souDono || c.souGestor),
+    // v1.9.72 (Rodrigo, 05/12): "Voltar para 72h", as MESMAS pessoas do reativar; o dono e a conversa ficam.
+    voltar_72h: c.loja && aberto && c.noFollowup && (souGuardiao || souDono || c.souGestor),
   };
 }
 
@@ -344,6 +346,15 @@ export async function POST(req: NextRequest): Promise<Response> {
       detalhes: { motivo: p.motivo, campos: soOsDaPassagem(lead.custom_fields) },
     });
     return feito(authz, requestId, lead.id, "trocar_vendedor", { de: anterior, para: p.vendedor_id, motivo: p.motivo });
+  }
+
+  // v1.9.72 (Rodrigo, 05/12): "Voltar para 72h". O lead NÃO passa de mão (o dono, o guardião e a conversa ficam), então
+  // a trava das tarefas de pessoa (D4 1A, que é de quem PASSA o lead) não se aplica: elas seguem com o mesmo dono.
+  if (p.tipo === "voltar_72h") {
+    if (!pode.voltar_72h) return proibido("Só o guardião, o dono ou a gestão levam um lead do follow-up de volta para as 72h.");
+    const r = await reativarLead(admin, ctx, lead, { atorId: eu, motivo: p.motivo ?? "Voltar para 72h na tela", manterDono: true });
+    if (!r.ok) return fail("state_conflict", t("Não consegui levar o lead de volta para as 72h."), 409, { requestId, details: { causa: r.erro } });
+    return feito(authz, requestId, lead.id, "voltar_72h", { para: r.para });
   }
 
   // reativar

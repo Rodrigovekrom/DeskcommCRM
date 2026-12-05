@@ -1644,6 +1644,21 @@ export const DICIONARIO: Traducoes = {
   "Não consegui mudar a tarefa.": { es: "No pude cambiar la tarea." },
   "A tarefa mudou ou não é deste lead. Atualize a lista.": { es: "La tarea cambió o no es de este lead. Actualice la lista." },
   "Não consegui reativar o lead.": { es: "No pude reactivar el lead." },
+  // ia.vek v1.9.72: o botão "Voltar para 72h" e a etapa Reengajou só da esteira.
+  "Voltar para 72h": { es: "Volver a 72h" },
+  "O lead voltou para o funil de 72h.": { es: "El lead volvió al embudo de 72h." },
+  "O lead sai do follow-up e volta para o funil de 72h, com 72 horas novas. O dono e a conversa continuam com quem já atende.": {
+    es: "El lead sale del seguimiento y vuelve al embudo de 72h, con 72 horas nuevas. El responsable y la conversación siguen con quien ya atiende.",
+  },
+  "Por que voltar (opcional)": { es: "Por qué volver (opcional)" },
+  "Voltou para 72h com o mesmo dono": { es: "Volvió a 72h con el mismo responsable" },
+  "Não consegui levar o lead de volta para as 72h.": { es: "No pude llevar el lead de vuelta a las 72h." },
+  "Só o guardião, o dono ou a gestão levam um lead do follow-up de volta para as 72h.": {
+    es: "Solo el guardián, el responsable o la gerencia llevan un lead del seguimiento de vuelta a las 72h.",
+  },
+  'A etapa Reengajou é só da esteira. Para levar o lead de volta ao atendimento, abra o lead e use "Voltar para 72h".': {
+    es: 'La etapa Reengajó es solo de la cinta automática. Para llevar el lead de vuelta a la atención, abre el lead y usa "Volver a 72h".',
+  },
   "O lead já está com este vendedor.": { es: "El lead ya está con este vendedor." },
   "O cliente não tem negócio aberto para passar ao vendedor.": { es: "El cliente no tiene negocio abierto para pasar al vendedor." },
   "Só o guardião do lead (ou a gerência) passa o lead para negociar.": { es: "Solo el guardián del lead (o la gerencia) pasa el lead para negociar." },

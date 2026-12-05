@@ -47,6 +47,7 @@ const ABERTA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const VENDIDO = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const FU_ABERTA = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const FU_PERDIDO = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+const FU_REENGAJOU = "abababab-abab-4bab-8bab-abababababab";
 const DONO_ORIGINAL = "12121212-1212-4212-8212-121212121212";
 const DONO_CLONE = "13131313-1313-4313-8313-131313131313";
 const OUTRA_PESSOA = "14141414-1414-4414-8414-141414141414";
@@ -61,6 +62,8 @@ const ETAPAS: Array<Record<string, unknown>> = [
   { id: VENDIDO, pipeline_id: PIPELINE_ID, name: "Vendido", is_lost: false, is_won: true, is_compra_futura: false, is_archived: false },
   { id: FU_ABERTA, pipeline_id: FU_PIPELINE, name: "Dia 1", is_lost: false, is_won: false, is_compra_futura: false, is_archived: false },
   { id: FU_PERDIDO, pipeline_id: FU_PIPELINE, name: "Perdido FU", is_lost: true, is_won: false, is_compra_futura: false, is_archived: false },
+  // ia.vek v1.9.72: a etapa "Reengajou" do Follow-up (só da esteira).
+  { id: FU_REENGAJOU, pipeline_id: FU_PIPELINE, name: "Reengajou", is_lost: false, is_won: false, is_compra_futura: false, is_archived: false },
 ];
 
 type Filtro = [string, string, unknown];
@@ -499,5 +502,58 @@ describe("v1.9.59.2: reabrir do Perdido da passagem fecha o clone do Follow-up",
       expect.objectContaining({ lead_id: LEAD_ID, clone_id: CLONE_ID }),
     );
     expect(notas().some((n) => n.leadId === CLONE_ID)).toBe(false);
+  });
+});
+
+// ── ia.vek v1.9.72 (Rodrigo, 05/12): "Reengajou" é só da esteira ─────────────────
+describe("v1.9.72: o arrasto de pessoa para 'Reengajou' é recusado", () => {
+  let estado: Estado;
+  const esteiraCompleta = {
+    esteira: {
+      ativa: true,
+      entrada: { pipeline_id: PIPELINE_ID, horas: 72, etapas_de_compromisso: [] },
+      followup: { pipeline_id: FU_PIPELINE, fases: [{ ate_dia: 90, etapa_id: FU_ABERTA }], etapa_reengajou: FU_REENGAJOU },
+    },
+  };
+  const mover = (stageId: string) => POST(pedido({ stage_id: stageId }), { params: Promise.resolve({ id: LEAD_ID }) });
+  const atualizouOLead = (e: Estado) =>
+    e.chamadas.some((c) => c.tabela === "crm_leads" && c.op === "update" && c.filtros.some(([, col, v]) => col === "id" && v === LEAD_ID));
+
+  beforeEach(() => {
+    vi.mocked(emitLeadActivity).mockClear();
+    estado = estadoInicial();
+    estado.orgSettings = esteiraCompleta;
+    estado.leads[LEAD_ID] = original({
+      pipeline_id: FU_PIPELINE,
+      stage_id: FU_ABERTA,
+      status: "open",
+      lost_reason: null,
+      closed_at: null,
+      source_metadata: {},
+    });
+    sessao(estado);
+  });
+
+  it("card aberto do Follow-up arrastado para Reengajou: 422 com o caminho certo, e o lead não muda", async () => {
+    const res = await mover(FU_REENGAJOU);
+    expect(res.status).toBe(422);
+    const corpo = (await res.json()) as { error?: { code?: string; message?: string } };
+    expect(corpo.error?.code).toBe("reengajou_so_pela_esteira");
+    expect(corpo.error?.message).toContain("Voltar para 72h");
+    expect(atualizouOLead(estado)).toBe(false);
+  });
+
+  it("CONTROLE: o mesmo card numa etapa comum do Follow-up não é recusado por esta regra", async () => {
+    estado.leads[LEAD_ID] = { ...estado.leads[LEAD_ID]!, stage_id: FU_REENGAJOU };
+    const res = await mover(FU_ABERTA);
+    const corpo = (await res.json()) as { error?: { code?: string } };
+    expect(corpo.error?.code).not.toBe("reengajou_so_pela_esteira");
+  });
+
+  it("sem esteira ativa, Reengajou é uma etapa como as outras", async () => {
+    estado.orgSettings = { esteira: { ...esteiraCompleta.esteira, ativa: false } };
+    const res = await mover(FU_REENGAJOU);
+    const corpo = (await res.json()) as { error?: { code?: string } };
+    expect(corpo.error?.code).not.toBe("reengajou_so_pela_esteira");
   });
 });

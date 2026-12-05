@@ -18,13 +18,15 @@ import { z } from "zod";
  *                   ADMINISTRADOR troca o vendedor.
  *   reativar        o lead do follow-up voltou (respondeu no WhatsApp ou o SDR
  *                   marcou): volta ao SDR (o guardião) num NOVO ciclo de 72h.
+ *   voltar_72h      ia.vek v1.9.72 (Rodrigo, 05/12): o botão "Voltar para 72h" leva o MESMO lead do follow-up de
+ *                   volta ao funil de 72h, num ciclo novo, MANTENDO o dono e a conversa com quem já atende.
  *
  * Os 7 campos moram no próprio negócio (`crm_leads.custom_fields`, as chaves
  * dos campos do funil da loja); o CONTEXTO do atendimento vai no resumo.
  * Aqui só regras puras: o servidor está em `passagem-servidor.ts`.
  */
 
-export const TIPOS_DE_PASSAGEM = ["agendamento", "negociar", "devolver", "trocar_vendedor", "reativar"] as const;
+export const TIPOS_DE_PASSAGEM = ["agendamento", "negociar", "devolver", "trocar_vendedor", "reativar", "voltar_72h"] as const;
 export type TipoDePassagem = (typeof TIPOS_DE_PASSAGEM)[number];
 
 /**
@@ -133,6 +135,11 @@ export const passagemSchema = z.discriminatedUnion("tipo", [
   }),
   z.strictObject({
     tipo: z.literal("reativar"),
+    lead_id: z.string().uuid(),
+    motivo: texto(3, 300).optional(),
+  }),
+  z.strictObject({
+    tipo: z.literal("voltar_72h"),
     lead_id: z.string().uuid(),
     motivo: texto(3, 300).optional(),
   }),

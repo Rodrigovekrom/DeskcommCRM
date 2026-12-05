@@ -34,6 +34,7 @@ import { conversaSegueODono } from "@/lib/iavek/conversa-segue-o-dono";
 import { outroCartaoAbertoDoContato } from "@/lib/iavek/outro-cartao-aberto";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { RECUSA_DE_TROCA_DE_FUNIL } from "@/lib/leads/clonar-para-funil";
+import { recusaDoArrastoParaReengajou } from "@/lib/iavek/reengajou-so-da-esteira";
 import { modoDeReabertura, recusaReabertura } from "@/lib/leads/reabertura";
 import {
   recusaDeCamposObrigatorios,
@@ -112,6 +113,32 @@ export async function POST(
       422,
       { requestId, details: { use: "/api/v1/leads/{id}/clone" } },
     );
+  }
+
+  // ia.vek v1.9.72 (Rodrigo, 05/12): "Reengajou" é só da esteira. Arrastado à mão, o card ficava num beco sem saída
+  // (a rodada não processa quem já está lá); a pessoa usa "Voltar para 72h" (lib/iavek/reengajou-so-da-esteira.ts).
+  // Só lê a organização para o card ABERTO que muda para uma etapa aberta: o reabrir (perdido/vendido) segue o
+  // caminho dele, sem leitura a mais (tests/unit/iavek-v19592-reabrir-fecha-clone.test.ts).
+  if (
+    (lead as { status?: string }).status === "open" &&
+    !stage.is_won &&
+    !stage.is_lost &&
+    stage.id !== (lead as { stage_id?: string | null }).stage_id
+  ) {
+    const { data: org } = await createAdminClient()
+      .from("organizations")
+      .select("settings")
+      .eq("id", (lead as { organization_id: string }).organization_id)
+      .maybeSingle();
+    const recusaReengajou = recusaDoArrastoParaReengajou({
+      settingsDaOrg: (org as { settings?: unknown } | null)?.settings,
+      etapaDestino: stage.id,
+      etapaAtual: (lead as { stage_id?: string | null }).stage_id ?? null,
+      idioma: user.idioma,
+    });
+    if (recusaReengajou) {
+      return fail(recusaReengajou.codigo, recusaReengajou.mensagem, 422, { requestId });
+    }
   }
 
   // ── O FUNIL DECIDE SE ESTA ESCRITA REABRIRIA O NEGÓCIO (issue #1538) ───────

@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { CamposDaPassagemForm, camposIniciais, camposParaEnviar } from "@/components/iavek/CamposDaPassagemForm";
 import { TarefasAntesDePassar } from "@/components/iavek/TarefasAntesDePassar";
+import { VoltarPara72h } from "@/components/iavek/VoltarPara72h";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -45,7 +46,7 @@ interface DadosDaPassagem {
   no_followup: boolean;
   campos: Record<string, unknown>;
   faltam: string[];
-  pode: { negociar: boolean; devolver: boolean; trocar_vendedor: boolean; reativar: boolean };
+  pode: { negociar: boolean; devolver: boolean; trocar_vendedor: boolean; reativar: boolean; voltar_72h?: boolean };
   vendedores: Array<{ id: string; nome: string }>;
   motivos_de_desistencia: string[];
   historico: Historico[];
@@ -58,6 +59,7 @@ const ROTULO_DO_TIPO: Record<string, string> = {
   devolver: "Vendedor devolveu ao guardião",
   trocar_vendedor: "Passou a outro vendedor",
   reativar: "Reativou e voltou ao guardião",
+  voltar_72h: "Voltou para 72h com o mesmo dono",
 };
 const SELECT = "h-9 w-full rounded-md border border-border bg-background px-2 text-sm";
 
@@ -240,6 +242,7 @@ function PassagemDaLoja({ leadId }: { leadId: string }) {
               {t(titulo[a])}
             </Button>
           ))}
+        <VoltarPara72h leadId={leadId} />
       </div>
 
       <Dialog open={acao !== null} onOpenChange={(o) => !o && setAcao(null)}>

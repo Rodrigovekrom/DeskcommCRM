@@ -39,6 +39,7 @@ import { createClient } from "@/lib/supabase/server";
 import { observeServiceOrigin } from "@/lib/atendimento/origem";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lojaPedeDadosDaVenda } from "@/lib/iavek/venda-da-loja-servidor";
+import { recusaDoArrastoParaReengajou } from "@/lib/iavek/reengajou-so-da-esteira";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
@@ -191,6 +192,28 @@ export async function POST(req: NextRequest): Promise<Response> {
       if (etapaErr) return fail("internal_error", etapaErr.message, 500, { requestId });
       if (!etapaDeDestino) {
         return fail("not_found", t("Stage não encontrado."), 404, { requestId });
+      }
+
+      // ia.vek v1.9.72 (Rodrigo, 05/12): "Reengajou" é só da esteira, também no lote (lib/iavek/reengajou-so-da-esteira.ts).
+      {
+        const { data: org } = await createAdminClient()
+          .from("organizations")
+          .select("settings")
+          .eq("id", authz.org.orgId)
+          .maybeSingle();
+        const recusaReengajou = visible
+          .map((linha) =>
+            recusaDoArrastoParaReengajou({
+              settingsDaOrg: (org as { settings?: unknown } | null)?.settings,
+              etapaDestino: etapaDeDestino.id,
+              etapaAtual: (linha as { stage_id?: string | null }).stage_id ?? null,
+              idioma: user.idioma,
+            }),
+          )
+          .find((r) => r !== null);
+        if (recusaReengajou) {
+          return fail(recusaReengajou.codigo, recusaReengajou.mensagem, 422, { requestId });
+        }
       }
 
       const motivoDoLote = input.params.lost_reason ?? null;
