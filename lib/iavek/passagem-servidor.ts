@@ -438,9 +438,20 @@ export async function reativarLead(
     .eq("organization_id", lead.organization_id)
     .eq("id", entrada.pipeline_id)
     .maybeSingle();
-  const slugDaEntrada = (funil as { settings?: { etapa_de_entrada?: unknown } } | null)?.settings?.etapa_de_entrada;
+  const settingsDoFunil = (funil as { settings?: { etapa_de_entrada?: unknown; etapa_da_volta_72h?: unknown } } | null)?.settings;
+  // v1.9.72 (Maestro 192407): a etapa de destino do "Voltar para 72h" é CONFIGURÁVEL no funil de entrada
+  // (`settings.etapa_da_volta_72h`, o slug; ex.: o "Aguardando atendimento", se o Rodrigo escolher). Sem ela, a mesma
+  // etapa de entrada da volta de sempre. A volta automática (Reativar) não muda.
+  // Slug configurado que não existe (ou arquivado): cai na etapa de entrada, e depois na 1ª aberta.
+  const slugDaVolta72h = args.manterDono === true ? settingsDoFunil?.etapa_da_volta_72h : undefined;
+  const slugDaEntrada = settingsDoFunil?.etapa_de_entrada;
+  const etapaDaVolta72h =
+    typeof slugDaVolta72h === "string" && slugDaVolta72h
+      ? await etapaPorSlug(admin, lead.organization_id, entrada.pipeline_id, slugDaVolta72h)
+      : null;
   const etapa =
-    typeof slugDaEntrada === "string" ? await etapaPorSlug(admin, lead.organization_id, entrada.pipeline_id, slugDaEntrada) : null;
+    etapaDaVolta72h ??
+    (typeof slugDaEntrada === "string" ? await etapaPorSlug(admin, lead.organization_id, entrada.pipeline_id, slugDaEntrada) : null);
   // ia.vek v1.9.62 (CRM-497, "sempre um cartão só"): a volta MOVE o mesmo lead para a entrada (era o clone da tela).
   // A etapa é a de entrada do funil (o slug); sem ela, a 1ª etapa aberta do funil. Ela TEM de ser do funil de entrada.
   const etapaDaVolta = etapa ?? (await primeiraEtapaAberta(admin, lead.organization_id, entrada.pipeline_id));

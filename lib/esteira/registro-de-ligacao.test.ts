@@ -41,13 +41,18 @@ describe("efeitos", () => {
   it("a retentativa que não atende não gera outra", () => {
     expect(efeitosDoRegistro({ atendeu: false, resumo: "Nada" }, { source_kind: "ligacao:retentativa" }, null, cfg, sp("10:00"))).toEqual([]);
   });
-  it("agendou: entrada → coluna de compromisso; follow-up → Reengajou; e cancela as pendentes", () => {
+  it("agendou: entrada → coluna de compromisso; follow-up → volta para as 72h (v1.9.72); e cancela as pendentes", () => {
     const r = { atendeu: true, resumo: "Vem sábado", proximo: { tipo: "agendou" as const, data: sp("11:00").toISOString() } };
     expect(efeitosDoRegistro(r, L, { pipelineId: E, status: "open" }, cfg, sp("10:00"))).toEqual([
       { tipo: "mover", etapaId: AG },
       { tipo: "cancelar_ligacoes_pendentes" },
     ]);
-    expect(efeitosDoRegistro(r, L, { pipelineId: F, status: "open" }, cfg, sp("10:00"))[0]).toEqual({ tipo: "mover", etapaId: VOLTOU });
+    // v1.9.72 (Maestro 192407): nunca mais "mover para Reengajou" (o beco sem saída); a volta é a do botão.
+    expect(efeitosDoRegistro(r, L, { pipelineId: F, status: "open" }, cfg, sp("10:00"))).toEqual([
+      { tipo: "voltar_72h" },
+      { tipo: "cancelar_ligacoes_pendentes" },
+    ]);
+    expect(efeitosDoRegistro(r, L, { pipelineId: F, status: "lost" }, cfg, sp("10:00"))).toEqual([{ tipo: "cancelar_ligacoes_pendentes" }]);
   });
   it("retornar: ligação de retorno na data combinada", () => {
     const quando = sp("15:00").toISOString();

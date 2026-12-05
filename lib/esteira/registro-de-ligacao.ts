@@ -56,6 +56,8 @@ export type RegistroDeLigacao = z.infer<typeof registroDeLigacaoSchema>;
 export type Efeito =
   | { tipo: "nova_ligacao"; sourceKind: string; venceEm: Date; titulo: string }
   | { tipo: "mover"; etapaId: string }
+  /** v1.9.72 (Maestro 192407): o lead do Follow-up que agendou volta para as 72h (a mesma volta do botão, mesmo dono). */
+  | { tipo: "voltar_72h" }
   | { tipo: "perder"; motivo: string; detalhe: string | null }
   | { tipo: "cancelar_ligacoes_pendentes" };
 
@@ -100,7 +102,8 @@ export function efeitosDoRegistro(
       if (negocio!.pipelineId === entrada.pipeline_id && entrada.etapas_de_compromisso[0]) {
         efeitos.push({ tipo: "mover", etapaId: entrada.etapas_de_compromisso[0] });
       } else if (negocio!.pipelineId === followup.pipeline_id) {
-        efeitos.push({ tipo: "mover", etapaId: followup.etapa_reengajou });
+        // v1.9.72: era mover para "Reengajou", onde o lead ficava preso (a rodada só reativa quem está nas fases).
+        efeitos.push({ tipo: "voltar_72h" });
       }
     }
     efeitos.push({ tipo: "cancelar_ligacoes_pendentes" });

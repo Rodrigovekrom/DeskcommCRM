@@ -31,6 +31,7 @@ import { logger } from "@/lib/logger";
 import type { createClient } from "@/lib/supabase/server";
 import { registraAtividadeDaTarefa } from "@/lib/tarefas/atividade";
 import { criarTarefaInterna } from "@/lib/tarefas/criar-tarefa";
+import { voltarPara72hPelaLigacao } from "@/lib/iavek/voltar-72h-pela-ligacao";
 import type { Tarefa } from "@/lib/tarefas/tipos";
 
 /** O `source_kind` de uma ligação SEM tarefa (só para decidir os efeitos; nunca gravado numa tarefa). */
@@ -192,6 +193,22 @@ export async function registrarLigacao(args: {
           reason: `Ligação: ${registro.resumo}`,
         });
         aplicados.push("mover");
+      } else if (e.tipo === "voltar_72h" && negocio) {
+        // v1.9.72 (Maestro 192407): o lead do Follow-up que agendou volta para as 72h pela MESMA função do botão
+        // "Voltar para 72h" (mesmo lead, ciclo novo, o dono e a conversa ficam), com a MESMA permissão do botão
+        // (lib/iavek/voltar-72h-pela-ligacao.ts). Falhou: a ligação já está registrada; o lead fica onde estava (no
+        // Follow-up, nunca em "Reengajou") e o motivo vai ao log.
+        const r = await voltarPara72hPelaLigacao(handlerCtx, {
+          orgId,
+          leadId: negocio.id,
+          userId: user.id,
+          motivo: `Ligação: ${registro.resumo}`,
+        });
+        if (r.ok) aplicados.push("voltar_72h");
+        else {
+          aplicados.push("voltar_72h_falhou");
+          logger.warn("[ligacao] o agendou do Follow-up não voltou para as 72h", { request_id: requestId, org_id: orgId, lead_id: negocio.id, erro: r.erro });
+        }
       } else if (e.tipo === "cancelar_ligacoes_pendentes" && negocio) {
         // (Lupa 205419) como a 0639/0640: o MOTIVO na tarefa e 1 linha task_cancelled por tarefa na linha do tempo
         const { data: canceladas } = await supabase

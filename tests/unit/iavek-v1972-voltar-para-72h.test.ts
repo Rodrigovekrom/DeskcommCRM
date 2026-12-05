@@ -34,6 +34,10 @@ let rpcs: Array<{ nome: string; args: unknown }>;
 let atividades: Array<Record<string, unknown>>;
 let avisos: Array<Record<string, unknown>>;
 let donoEhSdrDeFollowup: boolean;
+/** v1.9.72 (Maestro 192407): a etapa da volta do botão, configurável no funil de entrada. */
+let settingsDoFunilDeEntrada: Record<string, unknown>;
+let slugsPedidos: string[];
+const ETAPA_AGUARDANDO = "00000000-0000-4000-8000-000000000110";
 
 function admin() {
   return {
@@ -61,8 +65,14 @@ function admin() {
         if (tabela === "organizations") {
           return { data: { settings: { esteira: { entrada: { pipeline_id: E, horas: 72, etapas_de_compromisso: [] } } } }, error: null };
         }
-        if (tabela === "crm_pipelines") return { data: { settings: { etapa_de_entrada: "novo" } }, error: null };
-        if (tabela === "crm_stages") return { data: { id: ETAPA_DE_ENTRADA }, error: null };
+        if (tabela === "crm_pipelines") return { data: { settings: settingsDoFunilDeEntrada }, error: null };
+        if (tabela === "crm_stages") {
+          const slug = filtros.find(([k]) => k === "slug")?.[1];
+          if (typeof slug === "string") slugsPedidos.push(slug);
+          if (slug === "aguardando-atendimento") return { data: { id: ETAPA_AGUARDANDO }, error: null };
+          if (slug === "nao-existe") return { data: null, error: null };
+          return { data: { id: ETAPA_DE_ENTRADA }, error: null };
+        }
         if (tabela === "user_organizations") {
           return {
             data: donoEhSdrDeFollowup
@@ -112,6 +122,8 @@ beforeEach(() => {
   atividades = [];
   avisos = [];
   donoEhSdrDeFollowup = false;
+  settingsDoFunilDeEntrada = { etapa_de_entrada: "novo" };
+  slugsPedidos = [];
   passadas.length = 0;
 });
 
@@ -215,5 +227,27 @@ describe("v1.9.72: 'Reengajou' é só da esteira", () => {
   it("em espanhol, a mensagem sai traduzida", () => {
     const r = recusaDoArrastoParaReengajou({ settingsDaOrg: esteira, etapaDestino: VOLTOU, etapaAtual: F3, idioma: "es" });
     expect(r?.mensagem).toContain("Volver a 72h");
+  });
+});
+
+describe("v1.9.72: a etapa de destino do botão é configurável (settings.etapa_da_volta_72h do funil de entrada)", () => {
+  it("com a config, o botão leva para ela", async () => {
+    settingsDoFunilDeEntrada = { etapa_de_entrada: "novo", etapa_da_volta_72h: "aguardando-atendimento" };
+    await voltar(true);
+    expect(updates[0]!.v).toMatchObject({ stage_id: ETAPA_AGUARDANDO });
+  });
+
+  it("a volta automática (Reativar, sem manterDono) ignora a config e segue na etapa de entrada", async () => {
+    settingsDoFunilDeEntrada = { etapa_de_entrada: "novo", etapa_da_volta_72h: "aguardando-atendimento" };
+    await voltar(false);
+    expect(updates[0]!.v).toMatchObject({ stage_id: ETAPA_DE_ENTRADA });
+    expect(slugsPedidos).not.toContain("aguardando-atendimento");
+  });
+
+  it("slug configurado que não existe: cai na etapa de entrada", async () => {
+    settingsDoFunilDeEntrada = { etapa_de_entrada: "novo", etapa_da_volta_72h: "nao-existe" };
+    await voltar(true);
+    expect(updates[0]!.v).toMatchObject({ stage_id: ETAPA_DE_ENTRADA });
+    expect(slugsPedidos).toEqual(["nao-existe", "novo"]);
   });
 });
