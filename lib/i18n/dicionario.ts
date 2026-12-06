@@ -12058,6 +12058,9 @@ export const DICIONARIO: Traducoes = {
   "O vendedor não usa esta tela.": { es: "El vendedor no usa esta pantalla." },
   "A esteira de leads parou. Passagens e ligações estão atrasando: avise o suporte.": { es: "La cinta de leads se detuvo. Pases y llamadas se están atrasando: avise a soporte." },
   "A esteira de leads voltou a rodar.": { es: "La cinta de leads volvió a funcionar." },
+  "Leads estão indo ao Follow-up sem SDR de Follow-up ativo: ficam com o SDR de entrada. Marque a função na Equipe.": {
+    es: "Hay leads yendo al Follow-up sin SDR de Follow-up activo: quedan con el SDR de entrada. Marque la función en el Equipo.",
+  },
   "Só gerente e admin corrigem o valor e a data da venda.": { es: "Solo el gerente y el admin corrigen el valor y la fecha de la venta." },
   "A data da venda não pode estar no futuro.": { es: "La fecha de la venta no puede estar en el futuro." },
   "Guardião Leads": { es: "Guardián de Leads" },

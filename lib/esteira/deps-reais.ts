@@ -20,6 +20,7 @@ import { createLogger } from "@/lib/agent-engine/obs/logger";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { encerraDemanda } from "@/lib/leads/encerramento";
 import { MOTIVO_DA_TRANSFERENCIA } from "@/lib/leads/motivo-da-perda";
+import { avisarSemSdrDeFollowup } from "@/lib/esteira/aviso-sem-sdr-followup";
 import { logger } from "@/lib/logger";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { lerTudo, todasAsPaginas } from "@/lib/supabase/paginas";
@@ -174,6 +175,9 @@ export function depsReaisDaEsteira(admin: SupabaseClient, orgId: string, agora: 
           de_pipeline: linha.pipeline_id,
           de_etapa: linha.stage_id,
           de_dono: linha.owner_user_id,
+          // v1.9.73 (Maestro 000728): o guardião de ANTES (o SDR das 72h) fica no rastro; com SDR de Follow-up ele é
+          // trocado na mesma escrita e sumia sem registro.
+          de_guardiao: linha.sdr_user_id ?? null,
           venceu_72h: true,
         },
         // Uma 2ª passagem guarda a 1ª (a coluna regrava).
@@ -252,6 +256,9 @@ export function depsReaisDaEsteira(admin: SupabaseClient, orgId: string, agora: 
       // ia.vek v1.9.52.3: com um SDR DE FOLLOW-UP ativo, a CONVERSA segue o novo dono (o dono e o guardião já
       // mudaram na escrita acima). Sem SDR de Follow-up, nada muda.
       if (sdrDeFollowup) await entregarAConversaAoSdrDeFollowup(admin, ctx, orgId, { leadId: lead.id, contactId: lead.contact_id ?? null }, sdrDeFollowup);
+      // v1.9.73 (Maestro 000728): sem nenhum SDR de Follow-up ativo, o lead fica com o guardião (acima, nunca sem dono)
+      // e a gestão é avisada no sino (1 por dia). Não derruba a passagem.
+      else await avisarSemSdrDeFollowup(admin, orgId);
       const depois = { ...linha, pipeline_id: destino, stage_id: etapaId, owner_user_id: dono, esteira_passou_em: em };
 
       // ia.vek v1.9.37 (CRM-229): o lead que passa também procura o CARRO DO ANÚNCIO (o que nasceu antes da v1.9.32
@@ -479,9 +486,11 @@ export function depsReaisDaEsteira(admin: SupabaseClient, orgId: string, agora: 
     async reativar(lead) {
       const completo = await lerLeadDaPassagem(admin, orgId, lead.id);
       if (!completo) return null;
+      // v1.9.73 (Rodrigo 05/12): a volta AUTOMÁTICA mantém quem trabalhava o lead no Follow-up (nunca devolve ao SDR das 72h).
       const r = await reativarLead(admin, ctx, completo, {
         atorId: null,
         motivo: "O cliente voltou a falar no WhatsApp durante o follow-up",
+        manterDonoDoFollowup: true,
       });
       if (!r.ok) {
         logger.warn("esteira_reativar_falhou", { organization_id: orgId, lead_id: lead.id, code: r.erro });

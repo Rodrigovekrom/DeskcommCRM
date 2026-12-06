@@ -413,6 +413,32 @@ export async function sdrDeFollowupQueCuidava(
   return v && v.role === "agent" && !v.revoked_at && v.interface_settings?.funcao === "sdr_followup" ? lead.owner_user_id : null;
 }
 
+/** v1.9.73: o dono do lead, SE ele ainda é membro ativo da loja (qualquer função); senão null. */
+export async function donoAindaAtivo(
+  db: Pick<SupabaseClient, "from">,
+  lead: { organization_id: string; owner_user_id: string | null },
+): Promise<string | null> {
+  if (!lead.owner_user_id) return null;
+  const { data } = await db
+    .from("user_organizations")
+    .select("user_id, revoked_at")
+    .eq("organization_id", lead.organization_id)
+    .eq("user_id", lead.owner_user_id)
+    .maybeSingle();
+  const v = data as { revoked_at?: string | null } | null;
+  return v && !v.revoked_at ? lead.owner_user_id : null;
+}
+
+/** v1.9.73: o SDR de Follow-up da vez (o rodízio da 0634, que registra a vez); sem nenhum ativo (ou erro), null. */
+async function sdrDeFollowupDaVez(admin: SupabaseClient, lead: { id: string; organization_id: string }): Promise<string | null> {
+  const { data, error } = await admin.rpc("fn_iavek_sdr_followup_da_vez" as never, { p_org: lead.organization_id, p_lead: lead.id } as never);
+  if (error) {
+    logger.warn("[iavek-reativar] o SDR de Follow-up da vez falhou", { leadId: lead.id, codigo: error.code ?? null });
+    return null;
+  }
+  return typeof data === "string" ? data : null;
+}
+
 export async function reativarLead(
   admin: SupabaseClient,
   ctx: HandlerCtx,
@@ -425,6 +451,12 @@ export async function reativarLead(
      * o dono, o guardião e a conversa FICAM com quem já atende: nada de SDR de Follow-up, de aviso nem de transferência.
      */
     manterDono?: boolean;
+    /**
+     * ia.vek v1.9.73 (Rodrigo 05/12, Maestro 000728): a volta AUTOMÁTICA (o cliente voltou a falar) fica com QUEM
+     * TRABALHAVA o lead no Follow-up: o dono de agora, se ainda é membro ativo da loja (qualquer função). Nunca
+     * devolve ao SDR das 72h. Só se o dono saiu (ou não há dono): o SDR de Follow-up da vez; sem nenhum, o guardião.
+     */
+    manterDonoDoFollowup?: boolean;
   },
 ): Promise<{ ok: true; novoLeadId: string; para: string | null } | { ok: false; erro: string }> {
   const { data: org, error: erroDaOrg } = await admin.from("organizations").select("settings").eq("id", lead.organization_id).maybeSingle();
@@ -462,7 +494,12 @@ export async function reativarLead(
   // (o dono do lead do Follow-up), ELE fica com o reativado, como dono E guardião, para passar ao vendedor como o
   // guardião faz (muda a regra de 27/10, que devolvia ao guardião de antes). Sem SDR de Follow-up, a regra de antes.
   const manterDono = args.manterDono === true;
-  const guardiao = manterDono ? null : ((await sdrDeFollowupQueCuidava(admin, lead)) ?? lead.sdr_user_id);
+  const manterDonoDoFollowup = !manterDono && args.manterDonoDoFollowup === true;
+  const guardiao = manterDono
+    ? null
+    : manterDonoDoFollowup
+      ? ((await donoAindaAtivo(admin, lead)) ?? (await sdrDeFollowupDaVez(admin, lead)) ?? lead.sdr_user_id)
+      : ((await sdrDeFollowupQueCuidava(admin, lead)) ?? lead.sdr_user_id);
   // Quem fica com o lead depois da volta (o "para" da linha do tempo e das tarefas preservadas).
   const ficaCom = manterDono ? lead.owner_user_id : guardiao;
   const agora = new Date().toISOString();
@@ -480,8 +517,10 @@ export async function reativarLead(
           de_pipeline: lead.pipeline_id,
           de_etapa: lead.stage_id,
           de_dono: lead.owner_user_id,
+          // v1.9.73: o guardião de antes da volta fica no rastro.
+          de_guardiao: lead.sdr_user_id ?? null,
           motivo: args.motivo,
-          ...(manterDono ? { modo: "voltar_72h" } : {}),
+          ...(manterDono ? { modo: "voltar_72h" } : manterDonoDoFollowup ? { modo: "manteve_quem_trabalhava" } : {}),
         },
       },
       ...(manterDono
@@ -544,7 +583,7 @@ export async function reativarLead(
       tipo: manterDono ? "voltar_72h" : "reativar",
       de: lead.owner_user_id,
       para: ficaCom,
-      detalhes: { motivo: args.motivo, veio_do_lead: lead.id },
+      detalhes: { motivo: args.motivo, veio_do_lead: lead.id, ...(manterDonoDoFollowup ? { manteve_quem_trabalhava: guardiao === lead.owner_user_id } : {}) },
     });
   }
   if (guardiao && !manterDono) {

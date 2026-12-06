@@ -117,6 +117,10 @@ export function fraseDaNotificacao(n: NotificacaoDoSino, t: (s: string) => strin
       if (n.dados.evento === "esteira_voltou") {
         return t("A esteira de leads voltou a rodar.");
       }
+      // v1.9.73: um lead passou das 72h e não há SDR de Follow-up ativo (ficou com o guardião).
+      if (n.dados.evento === "sem_sdr_followup") {
+        return t("Leads estão indo ao Follow-up sem SDR de Follow-up ativo: ficam com o SDR de entrada. Marque a função na Equipe.");
+      }
       // v1.9.22: o aviso do grupo (Guardião Leads).
       if (n.dados.evento === "aviso_de_ajuda_entregue") {
         return t("Pediram ajuda: {nome} é seu agora.").replace("{nome}", String(n.dados.nome ?? t("um cliente")));
