@@ -413,20 +413,25 @@ export async function sdrDeFollowupQueCuidava(
   return v && v.role === "agent" && !v.revoked_at && v.interface_settings?.funcao === "sdr_followup" ? lead.owner_user_id : null;
 }
 
-/** v1.9.73: o dono do lead, SE ele ainda é membro ativo da loja (qualquer função); senão null. */
+/**
+ * v1.9.73: o dono do lead, SE ele ainda é membro ativo da loja (qualquer função), e se ele é SDR (função 'sdr' ou
+ * 'sdr_followup': só SDR é guardião). Senão null.
+ */
 export async function donoAindaAtivo(
   db: Pick<SupabaseClient, "from">,
   lead: { organization_id: string; owner_user_id: string | null },
-): Promise<string | null> {
+): Promise<{ id: string; ehSdr: boolean } | null> {
   if (!lead.owner_user_id) return null;
   const { data } = await db
     .from("user_organizations")
-    .select("user_id, revoked_at")
+    .select("user_id, revoked_at, interface_settings")
     .eq("organization_id", lead.organization_id)
     .eq("user_id", lead.owner_user_id)
     .maybeSingle();
-  const v = data as { revoked_at?: string | null } | null;
-  return v && !v.revoked_at ? lead.owner_user_id : null;
+  const v = data as { revoked_at?: string | null; interface_settings?: { funcao?: string } | null } | null;
+  if (!v || v.revoked_at) return null;
+  const funcao = v.interface_settings?.funcao;
+  return { id: lead.owner_user_id, ehSdr: funcao === "sdr" || funcao === "sdr_followup" };
 }
 
 /** v1.9.73: o SDR de Follow-up da vez (o rodízio da 0634, que registra a vez); sem nenhum ativo (ou erro), null. */
@@ -495,11 +500,15 @@ export async function reativarLead(
   // guardião faz (muda a regra de 27/10, que devolvia ao guardião de antes). Sem SDR de Follow-up, a regra de antes.
   const manterDono = args.manterDono === true;
   const manterDonoDoFollowup = !manterDono && args.manterDonoDoFollowup === true;
+  const donoAtivo = manterDonoDoFollowup ? await donoAindaAtivo(admin, lead) : null;
   const guardiao = manterDono
     ? null
     : manterDonoDoFollowup
-      ? ((await donoAindaAtivo(admin, lead)) ?? (await sdrDeFollowupDaVez(admin, lead)) ?? lead.sdr_user_id)
+      ? (donoAtivo?.id ?? (await sdrDeFollowupDaVez(admin, lead)) ?? lead.sdr_user_id)
       : ((await sdrDeFollowupQueCuidava(admin, lead)) ?? lead.sdr_user_id);
+  // v1.9.73 (Maestro 002127, Lupa 002115): o dono mantido que NÃO é SDR (ex.: vendedor) segue dono, mas o GUARDIÃO de
+  // antes (o SDR) fica: só SDR é guardião. Dono SDR (de entrada ou de Follow-up): dono E guardião, como antes.
+  const guardiaoGravado = donoAtivo && !donoAtivo.ehSdr && guardiao === donoAtivo.id ? lead.sdr_user_id : guardiao;
   // Quem fica com o lead depois da volta (o "para" da linha do tempo e das tarefas preservadas).
   const ficaCom = manterDono ? lead.owner_user_id : guardiao;
   const agora = new Date().toISOString();
@@ -526,7 +535,7 @@ export async function reativarLead(
       ...(manterDono
         ? {}
         : guardiao
-          ? { owner_user_id: guardiao, owner_kind: "user", owner_agent_id: null, sdr_user_id: guardiao, assigned_at: agora }
+          ? { owner_user_id: guardiao, owner_kind: "user", owner_agent_id: null, sdr_user_id: guardiaoGravado, assigned_at: agora }
           : { owner_user_id: null, owner_kind: null, owner_agent_id: null }),
     })
     .eq("organization_id", lead.organization_id)

@@ -135,6 +135,19 @@ describe("v1.9.73 (b): a volta automática fica com quem trabalhava no Follow-up
     expect(volta).toMatchObject({ de_dono: DONO, de_guardiao: GUARDIAO, modo: "manteve_quem_trabalhava" });
   });
 
+  it("o dono mantido que NÃO é SDR (vendedor): segue dono, mas o guardião de antes (o SDR) FICA", async () => {
+    vinculoDoDono = { user_id: DONO, role: "agent", revoked_at: null, interface_settings: { funcao: "vendedor" } };
+    const r = await voltar({ manterDonoDoFollowup: true });
+    expect(r).toMatchObject({ ok: true, para: DONO });
+    expect(updates[0]).toMatchObject({ owner_user_id: DONO, sdr_user_id: GUARDIAO });
+  });
+
+  it("o dono SDR de Follow-up: dono E guardião", async () => {
+    vinculoDoDono = { user_id: DONO, role: "agent", revoked_at: null, interface_settings: { funcao: "sdr_followup" } };
+    await voltar({ manterDonoDoFollowup: true });
+    expect(updates[0]).toMatchObject({ owner_user_id: DONO, sdr_user_id: DONO });
+  });
+
   it("o dono que SAIU: vai ao SDR de Follow-up da vez", async () => {
     vinculoDoDono = { user_id: DONO, role: "agent", revoked_at: "2026-12-01T00:00:00Z", interface_settings: { funcao: "sdr" } };
     const r = await voltar({ manterDonoDoFollowup: true });
