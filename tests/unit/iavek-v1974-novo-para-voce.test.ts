@@ -61,10 +61,13 @@ describe("o que conta como resposta DA DONA", () => {
   it("IA e mensagem automática não contam", () => {
     for (const via of ["ai", "system", "automation"]) expect(ehRespostaDaDona({ sent_by_user_id: null, sent_via: via }, EU)).toBe(false);
   });
-  it("o CELULAR (sem pessoa): (A) conta, (B) não conta; o padrão é a recomendação (A), em aberto com o Rodrigo", () => {
+  it("o CELULAR (sem pessoa): (A) conta, (B) não conta; o padrão é (A), decidido pelo Rodrigo em 08/12", () => {
     expect(ehRespostaDaDona({ sent_by_user_id: null, sent_via: "external_device" }, EU, true)).toBe(true);
     expect(ehRespostaDaDona({ sent_by_user_id: null, sent_via: "external_device" }, EU, false)).toBe(false);
     expect(RESPOSTA_PELO_CELULAR_CONTA).toBe(true);
+  });
+  it("a mensagem 'em nome' da dona (sent_on_behalf_of) não tira: quem enviou é outra pessoa", () => {
+    expect(ehRespostaDaDona({ sent_by_user_id: OUTRO, sent_via: "user" }, EU)).toBe(false);
   });
 });
 

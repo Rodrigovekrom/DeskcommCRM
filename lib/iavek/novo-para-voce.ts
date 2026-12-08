@@ -9,8 +9,9 @@
  * do "desde", e ELA não respondeu ao cliente desde que o recebeu.
  *  - O que TIRA: uma mensagem de saída da DONA depois de receber (sent_by_user_id = ela) e, com
  *    RESPOSTA_PELO_CELULAR_CONTA, a saída pelo celular (sent_via 'external_device', que chega SEM pessoa: 0633).
- *  - O que NÃO tira: abrir a conversa, marcar como lido, resposta de OUTRA pessoa (o guardião), da IA, mensagem
- *    automática (lembrete), e a resposta da dona de ANTES de receber.
+ *  - O que NÃO tira: abrir a conversa, marcar como lido, resposta de OUTRA pessoa pelo CRM (o guardião), da IA, mensagem
+ *    automática (lembrete), a mensagem 'em nome' da dona (sent_on_behalf_of_user_id: não é a dona respondendo; Maestro
+ *    172437) e a resposta da dona de ANTES de receber.
  *  - O cliente falando de novo segue trazendo o cartão pela régua de sempre (`ultimaEhDoCliente`).
  *  - Um 3º dono: o `assigned_at` muda, o cartão é novo para o 3º até ELE responder.
  *
@@ -26,8 +27,9 @@ import { todasAsPaginas } from "@/lib/supabase/paginas";
 export const CHAVE_NOVO_PARA_VOCE = "IAVEK_NOVO_PARA_VOCE";
 export const MARCO_NOVO_PARA_VOCE = "novo_para_voce_desde";
 /**
- * PERGUNTA AO RODRIGO EM ABERTO (Maestro 171147, Construtor 171232): a resposta pelo CELULAR (sem pessoa) tira o cartão?
- * true = (A), a recomendação; false = (B), só a resposta pelo CRM com o nome da dona.
+ * DECIDIDO (A) pelo Rodrigo em 08/12 (Maestro 171257): a resposta pelo CELULAR / Venda.IA (sem pessoa) TIRA o cartão,
+ * porque quem responde pelo celular já está atendendo. RISCO aceito: o celular não diz QUEM respondeu, então QUALQUER
+ * resposta pelo celular da loja tira o cartão, inclusive a do guardião (SDR) pelo celular. false = (B), só pelo CRM.
  */
 export const RESPOSTA_PELO_CELULAR_CONTA = true;
 
