@@ -18,6 +18,7 @@ import { type NextRequest } from "next/server";
 import { fail, ok } from "@/lib/api/wrappers";
 import { loadAuthUser } from "@/lib/auth/server";
 import { leiturasDoQuadro } from "@/lib/iavek/leitura-da-conversa";
+import { novoParaVoceDesde, novosParaVoce } from "@/lib/iavek/novo-para-voce";
 import { outrosCartoesAbertos } from "@/lib/iavek/outro-cartao-aberto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isServiceRoleConfigured } from "@/lib/audit";
@@ -638,9 +639,14 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const nomes = new Map(etapasVisiveis.map((st) => [st.id, st.name] as const));
   const leituras = await leiturasDoQuadro(supabase, orgId, user.id, ehAdmin, juntos, (id) => nomes.get(id));
   if (leituras.error) return fail("internal_error", leituras.error, 500, { requestId });
+  // v1.9.74: o cartão recebido e ainda não aberto por quem olha (só com a chave ligada; lib/iavek/novo-para-voce.ts).
+  const desde = novoParaVoceDesde();
+  const novos = desde === null ? null : await novosParaVoce(supabase, orgId, user.id, juntos, desde);
+  if (novos?.error) return fail("internal_error", novos.error, 500, { requestId });
   const leadsDoQuadro = juntos.map((l) => {
     const lido = leituras.porLead.get(l.id);
-    return lido && l.conversa ? { ...l, conversa: { ...l.conversa, ...lido } } : l;
+    const comLeitura = lido && l.conversa ? { ...l, conversa: { ...l.conversa, ...lido } } : l;
+    return novos?.ids.has(l.id) ? { ...comLeitura, novo_para_voce: true } : comLeitura;
   });
 
   const board: BoardData = {
