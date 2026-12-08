@@ -162,15 +162,18 @@ describe("0647: a troca de FUNIL não avisa 'guardiao_etapa'", () => {
   });
   const etapa = () => valor(`select count(*) from public.notificacoes where lead_id='${LEAD_DO_GUARDIAO}' and tipo='guardiao_etapa';`);
 
-  it("a etapa muda no MESMO funil: avisa o guardião (como antes)", () => {
+  // 0659 (v1.9.75, "só o responsável vê"): o guardião não recebe mais 'guardiao_etapa' em caso nenhum; os 2 casos
+  // abaixo seguem medindo que a mudança VALE e que nenhum aviso de guardião nasce.
+  it("a etapa muda no MESMO funil: a etapa muda e (0659) o guardião não é avisado", () => {
     sql(`update public.crm_leads set stage_id='${ETAPA_1B}' where id='${LEAD_DO_GUARDIAO}';`);
-    expect(etapa()).toBe("1");
+    expect(valor(`select stage_id from public.crm_leads where id='${LEAD_DO_GUARDIAO}';`)).toBe(ETAPA_1B);
+    expect(etapa()).toBe("0");
   });
 
   it("o lead muda de FUNIL (a passagem da esteira): não avisa", () => {
     sql(`update public.crm_leads set pipeline_id='${FUNIL_2}', stage_id='${ETAPA_2}', esteira_passou_em=now() where id='${LEAD_DO_GUARDIAO}';`);
     expect(valor(`select pipeline_id from public.crm_leads where id='${LEAD_DO_GUARDIAO}';`)).toBe(FUNIL_2);
-    expect(etapa()).toBe("1");
+    expect(etapa()).toBe("0");
   });
 });
 

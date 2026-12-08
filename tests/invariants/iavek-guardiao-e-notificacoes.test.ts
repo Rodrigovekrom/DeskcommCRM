@@ -6,10 +6,10 @@
  *   1. PASSAGEM: a conversa que sai do SDR para o vendedor leva o lead junto;
  *      o vendedor vira dono e o SDR vira guardião (`sdr_user_id`). Quem passa
  *      sem ser SDR não vira guardião.
- *   2. VISIBILIDADE: no modo padrão (`own_and_unassigned`), o guardião continua
- *      vendo o lead e a conversa; um colega qualquer, não.
- *   3. AVISOS: o vendedor é avisado do lead passado; o guardião, de etapa,
- *      perda e tarefa vencida — e nunca do que ele mesmo fez.
+ *   2. VISIBILIDADE: desde a 0659 (v1.9.75, "só o responsável vê"), o guardião NÃO vê mais o lead nem a
+ *      conversa que passou; o dono (vendedor) vê; um colega qualquer, não.
+ *   3. AVISOS: o vendedor é avisado do lead passado e da tarefa vencida; desde a 0659 o guardião não recebe
+ *      mais aviso nenhum (etapa, perda, tarefa vencida).
  *   4. SINO PRIVADO: cada um lê só as próprias notificações, só marca como lida
  *      e não cria nenhuma; outra organização não vê nada.
  *
@@ -197,12 +197,13 @@ describe("o clone do lead (esteira, troca de funil) herda o guardião", () => {
   });
 });
 
-describe("o guardião continua vendo (modo padrão own_and_unassigned)", () => {
-  it("o SDR guardião vê o lead e a conversa; o colega não", () => {
+describe("0659 (v1.9.75): só o responsável vê (o guardião não vê mais)", () => {
+  it("o SDR guardião NÃO vê o lead nem a conversa que passou; o dono vê; o colega não", () => {
     const lead = `select count(*) from public.crm_leads where id = '${LEAD}'`;
     const conversa = `select count(*) from public.conversations where id = '${CONVERSA}'`;
-    expect(contaComo(SDR, lead)).toBe(1);
-    expect(contaComo(SDR, conversa)).toBe(1);
+    expect(contaComo(SDR, lead)).toBe(0);
+    expect(contaComo(SDR, conversa)).toBe(0);
+    expect(contaComo(VENDEDOR, conversa)).toBe(1);
     expect(contaComo(COLEGA, lead)).toBe(0);
     expect(contaComo(COLEGA, conversa)).toBe(0);
     expect(contaComo(VENDEDOR, lead)).toBe(1);
@@ -215,26 +216,20 @@ describe("avisos", () => {
     expect(notificacoes(SDR, "lead_passado")).toBe(0);
   });
 
-  it("o guardião fica sabendo da mudança de etapa e da perda feitas pelo vendedor", () => {
+  it("0659: o guardião NÃO é mais avisado da etapa nem da perda feitas pelo vendedor (e as mudanças valem)", () => {
     agindoComo(
       VENDEDOR,
       `update public.crm_leads set stage_id = '${ETAPA_2}' where id = '${LEAD}'`,
     );
-    expect(notificacoes(SDR, "guardiao_etapa")).toBe(1);
-    expect(
-      valor(
-        `select dados->>'para' from public.notificacoes where user_id = '${SDR}' and tipo = 'guardiao_etapa'`,
-      ),
-    ).toBe("Agendado");
-
-    agindoComo(SDR, `update public.crm_leads set stage_id = '${ETAPA_1}' where id = '${LEAD}'`);
-    expect(notificacoes(SDR, "guardiao_etapa")).toBe(1); // o que ele mesmo fez não vira aviso
+    expect(valor(`select stage_id from public.crm_leads where id = '${LEAD}'`)).toBe(ETAPA_2);
+    expect(notificacoes(SDR, "guardiao_etapa")).toBe(0);
 
     agindoComo(
       VENDEDOR,
       `update public.crm_leads set status = 'lost', lost_reason = 'price', closed_at = now() where id = '${LEAD}'`,
     );
-    expect(notificacoes(SDR, "guardiao_perda")).toBe(1);
+    expect(valor(`select status from public.crm_leads where id = '${LEAD}'`)).toBe("lost");
+    expect(notificacoes(SDR, "guardiao_perda")).toBe(0);
   });
 
   it("ia.vek v1.9.45 (0621): tarefa de lead PERDIDO não avisa ninguém", () => {
@@ -251,7 +246,7 @@ describe("avisos", () => {
     expect(notificacoes(SDR, "guardiao_tarefa_vencida")).toBe(0);
   });
 
-  it("tarefa vencida de lead ABERTO avisa o responsável e o guardião", () => {
+  it("tarefa vencida de lead ABERTO avisa o responsável (0659: o guardião não)", () => {
     // reabre o lead (só o status: sem trocar a etapa, o gatilho BEFORE não mexe) e a tarefa vence de novo
     sql(`
       update public.crm_leads set status = 'open', lost_reason = null, closed_at = null where id = '${LEAD}';
@@ -260,7 +255,7 @@ describe("avisos", () => {
         values ('${ORG}', 'task.overdue', 'crm_task', '${TAREFA}', '{}'::jsonb);
     `);
     expect(notificacoes(VENDEDOR, "tarefa_vencida")).toBe(1);
-    expect(notificacoes(SDR, "guardiao_tarefa_vencida")).toBe(1);
+    expect(notificacoes(SDR, "guardiao_tarefa_vencida")).toBe(0);
   });
 
   it("ia.vek v1.9.47 (0626): no lead em Compra futura, SÓ a ligação da Compra futura avisa quando vence", () => {
@@ -277,41 +272,41 @@ describe("avisos", () => {
     sql(`insert into public.event_log (organization_id, event_type, entity_kind, entity_id, payload)
            values ('${ORG}', 'task.overdue', 'crm_task', '${TAREFA_COMUM_NO_FUTURO}', '{}'::jsonb);`);
     expect(notificacoes(VENDEDOR, "tarefa_vencida")).toBe(1); // a comum segue calada (como na 0621)
-    expect(notificacoes(SDR, "guardiao_tarefa_vencida")).toBe(1);
+    expect(notificacoes(SDR, "guardiao_tarefa_vencida")).toBe(0);
     sql(`insert into public.event_log (organization_id, event_type, entity_kind, entity_id, payload)
            values ('${ORG}', 'task.overdue', 'crm_task', '${TAREFA_DA_COMPRA_FUTURA}', '{}'::jsonb);`);
     expect(notificacoes(VENDEDOR, "tarefa_vencida")).toBe(2); // a da Compra futura avisa o vendedor
-    expect(notificacoes(SDR, "guardiao_tarefa_vencida")).toBe(2); // e o guardião
+    expect(notificacoes(SDR, "guardiao_tarefa_vencida")).toBe(0); // 0659: o guardião não
   });
 });
 
-describe("sino privado", () => {
+describe("sino privado (0659: lido pelo VENDEDOR, porque o guardião não recebe mais aviso)", () => {
   it("cada um lê só as próprias notificações", () => {
     const minhas = `select count(*) from public.notificacoes where organization_id = '${ORG}'`;
-    const doSdr = numero(sql(`select count(*) from public.notificacoes where user_id = '${SDR}';`));
-    expect(doSdr).toBeGreaterThan(0);
-    expect(contaComo(SDR, minhas)).toBe(doSdr);
+    const doVendedor = numero(sql(`select count(*) from public.notificacoes where user_id = '${VENDEDOR}';`));
+    expect(doVendedor).toBeGreaterThan(0);
+    expect(contaComo(VENDEDOR, minhas)).toBe(doVendedor);
     expect(
-      contaComo(COLEGA, `select count(*) from public.notificacoes where user_id = '${SDR}'`),
+      contaComo(COLEGA, `select count(*) from public.notificacoes where user_id = '${VENDEDOR}'`),
     ).toBe(0);
     expect(
-      contaComo(GERENTE, `select count(*) from public.notificacoes where user_id = '${SDR}'`),
+      contaComo(GERENTE, `select count(*) from public.notificacoes where user_id = '${VENDEDOR}'`),
     ).toBe(0);
     expect(contaComo(DE_FORA, minhas)).toBe(0);
   });
 
   it("marca como lida, mas não muda o tipo nem cria notificação", () => {
-    const marcar = sql(`${comoMembro(SDR)}
-      update public.notificacoes set lida_em = now() where user_id = '${SDR}' and lida_em is null;
-      select count(*) from public.notificacoes where user_id = '${SDR}' and lida_em is null;`);
+    const marcar = sql(`${comoMembro(VENDEDOR)}
+      update public.notificacoes set lida_em = now() where user_id = '${VENDEDOR}' and lida_em is null;
+      select count(*) from public.notificacoes where user_id = '${VENDEDOR}' and lida_em is null;`);
     expect(numero(marcar)).toBe(0);
     expect(() =>
-      sql(`${comoMembro(SDR)}
-        update public.notificacoes set tipo = 'lead_passado' where user_id = '${SDR}';`),
+      sql(`${comoMembro(VENDEDOR)}
+        update public.notificacoes set tipo = 'lead_passado' where user_id = '${VENDEDOR}';`),
     ).toThrow();
     expect(() =>
-      sql(`${comoMembro(SDR)}
-        insert into public.notificacoes (organization_id, user_id, tipo) values ('${ORG}', '${SDR}', 'lead_passado');`),
+      sql(`${comoMembro(VENDEDOR)}
+        insert into public.notificacoes (organization_id, user_id, tipo) values ('${ORG}', '${VENDEDOR}', 'lead_passado');`),
     ).toThrow();
   });
 });

@@ -67,6 +67,14 @@ const ANON_PERMITIDO: readonly Excecao[] = [];
  */
 const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
   {
+    fn: "fn_iavek_trocar_dono_do_lead(uuid,uuid,uuid,uuid)",
+    razao:
+      "ia.vek 0659 (v1.9.75): PATCH app/api/v1/leads/_handler.ts (rota [id], sessão de pessoa, iavekTrocaDonoPelaFuncao) " +
+      "usa a sessão. Definer porque, com 'só o responsável vê', a SDR que passa o lead deixa de ver a linha NOVA e o " +
+      "UPDATE pela sessão falha na RLS. Confere sessão, papel agent+, o dono novo membro ativo, o dono de agora (otimista, " +
+      "FOR UPDATE); fora da gestão, só a SDR/SDR de follow-up dona de lead aberto e nunca para si.",
+  },
+  {
     fn: "fn_iavek_assumir_da_faixa(uuid)",
     razao:
       "ia.vek 0609: POST app/api/v1/iavek/pipeline/faixa-de-ajuda/route.ts usa a sessão. Definer porque, com o " +

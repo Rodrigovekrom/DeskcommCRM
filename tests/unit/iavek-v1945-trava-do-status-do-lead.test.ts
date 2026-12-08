@@ -18,6 +18,7 @@ const BASELINE = readFileSync(join(process.cwd(), "supabase", "baseline.sql"), "
 const DECIDIDAS = [
   // v1.9.75 (0659): fora da gestão, só o lead 'open' troca de dono; o 'future' (Compra futura) só a gerência.
   "fn_iavek_trocar_dono_do_lead",
+  "fn_iavek_responsavel_no_alcance",
   "fn_atrito_metrics",
   "fn_attendant_metrics",
   "fn_crm_lead_close_on_stage",

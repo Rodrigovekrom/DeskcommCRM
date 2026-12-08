@@ -12,6 +12,9 @@
  *   IGUAL ao que `fn_can_view_conversation(...) or fn_iavek_e_guardiao_do_contato(...)`
  *   aprova para a mesma pessoa.
  *
+ * Desde a 0659 (v1.9.75, "só o responsável vê"), a regra é só `fn_can_view_conversation`: o ramo do guardião
+ * (`fn_iavek_e_guardiao_do_contato`) saiu da policy e, por isso, saiu também daqui.
+ *
  * E as contagens esperadas são escritas à mão: igualdade sozinha passaria se as
  * duas regras estivessem igualmente quebradas (ou com a tabela vazia).
  */
@@ -62,15 +65,14 @@ function pelaPolicy(userId: string): string {
   );
 }
 
-/** O que a regra ANTIGA aprova para a mesma pessoa (avaliada linha a linha). */
+/** O que a regra aprova para a mesma pessoa, avaliada linha a linha (0659: sem o ramo do guardião). */
 function pelaRegraAntiga(userId: string): string {
   return ultimaLinha(
     sql(`select set_config('request.jwt.claims', '{"sub":"${userId}"}', false);
       select coalesce(string_agg(c.id::text, ',' order by c.id), '-')
         from public.conversations c
        where c.organization_id in (${listaDeOrgs})
-         and (public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id)
-              or public.fn_iavek_e_guardiao_do_contato(c.organization_id, c.contact_id));`),
+         and public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id);`),
   );
 }
 
@@ -159,7 +161,7 @@ describe("conversations_select (0580): mesma regra, avaliada por consulta", () =
   //   viewer/gerente/admin e plataforma: tudo (12)
   //   agente A: 'all' 4 + 'own_and_unassigned' (a dele + a sem dono) 2 + 'own' (a dele) 1 = 7
   //   agente B: 4 + (2 dele + sem dono) 3 + (2 dele) 2 = 9
-  //   SDR guardião: 4 + (sem dono + a do contato guardado) 2 + (a guardada) 1 = 7
+  //   SDR guardião (0659: o guardião não vê mais a do contato guardado): 4 + (sem dono) 1 + 0 = 5
   //   de outra organização: 0
   const esperado: Record<keyof typeof PESSOAS, number> = {
     VIEWER: 12,
@@ -167,7 +169,7 @@ describe("conversations_select (0580): mesma regra, avaliada por consulta", () =
     AGENTE_B: 9,
     GERENTE: 12,
     ADMIN: 12,
-    SDR: 7,
+    SDR: 5,
     PLATAFORMA: 12,
     DE_FORA: 0,
   };

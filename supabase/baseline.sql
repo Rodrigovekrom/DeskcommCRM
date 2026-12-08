@@ -51586,6 +51586,16 @@ begin
                         or (old.assigned_to_user_id is null and v.ve_sem_dono))) then
     return new;
   end if;
+  -- 0659 (CI da 75, faixa de ajuda 0609): a conversa SEM dono de um contato cujo lead ABERTO é meu pode vir para mim (a
+  -- regra 'só o responsável vê': a dona do cartão atende a conversa dele). Sem isto, o fn_iavek_assumir_da_faixa, que faz
+  -- a SDR dona do lead e depois puxa a conversa, falhava com o recorte ligado (antes passava pelo ramo do guardião).
+  if old.assigned_to_user_id is null
+     and new.assigned_to_user_id = auth.uid()
+     and exists (select 1 from public.crm_leads l
+                  where l.organization_id = old.organization_id and l.contact_id = old.contact_id
+                    and l.owner_user_id = auth.uid() and l.status = 'open') then
+    return new;
+  end if;
   raise exception 'conversa_fora_do_alcance' using errcode = 'PT404';
 end;
 $$;

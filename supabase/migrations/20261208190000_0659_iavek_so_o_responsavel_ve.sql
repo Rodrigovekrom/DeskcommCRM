@@ -13,7 +13,8 @@
 --  3. conversations_select: sai o ramo fn_iavek_contatos_que_guardo (guardião) e o fn_iavek_contatos_do_followup (o Follow-up
 --     inteiro da SDR de follow-up). messages_select herda (EXISTS na conversa).
 --  4. crm_tasks_select: sai o ramo do funil Follow-up inteiro; e fn_iavek_leads_das_minhas_tarefas perde o 'sdr_user_id = eu'.
---  5. fn_iavek_responsavel_no_alcance: sai o ramo do guardião (o sinal da 0657 fica).
+--  5. fn_iavek_responsavel_no_alcance: sai o ramo do guardião (o sinal da 0657 fica); entra a conversa SEM dono do contato
+--     cujo lead aberto é de quem pede (a faixa de ajuda 0609; CI da 75).
 --  6. Avisos: fn_iavek_notifica_mudanca_do_lead perde o bloco do guardião (guardiao_ganho, guardiao_perda, guardiao_etapa);
 --     fn_iavek_notifica_tarefa_vencida perde o guardiao_tarefa_vencida. O 'lead_passado' e o 'tarefa_vencida' ficam.
 --  7. fn_iavek_trocar_dono_do_lead (NOVA; Maestro 183731): a troca de dono pela tela, com a permissão conferida dentro dela.
@@ -120,6 +121,16 @@ begin
                    and (v.ve_tudo
                         or old.assigned_to_user_id = auth.uid()
                         or (old.assigned_to_user_id is null and v.ve_sem_dono))) then
+    return new;
+  end if;
+  -- 0659 (CI da 75, faixa de ajuda 0609): a conversa SEM dono de um contato cujo lead ABERTO é meu pode vir para mim (a
+  -- regra 'só o responsável vê': a dona do cartão atende a conversa dele). Sem isto, o fn_iavek_assumir_da_faixa, que faz
+  -- a SDR dona do lead e depois puxa a conversa, falhava com o recorte ligado (antes passava pelo ramo do guardião).
+  if old.assigned_to_user_id is null
+     and new.assigned_to_user_id = auth.uid()
+     and exists (select 1 from public.crm_leads l
+                  where l.organization_id = old.organization_id and l.contact_id = old.contact_id
+                    and l.owner_user_id = auth.uid() and l.status = 'open') then
     return new;
   end if;
   raise exception 'conversa_fora_do_alcance' using errcode = 'PT404';
