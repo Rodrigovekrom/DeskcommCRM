@@ -51381,6 +51381,149 @@ $$;
 revoke execute on function public.fn_iavek_passar_lead(uuid, uuid, uuid, uuid, uuid) from public, anon, authenticated;
 grant execute on function public.fn_iavek_passar_lead(uuid, uuid, uuid, uuid, uuid) to service_role;
 
+-- ---- ia.vek: o cartão e a conversa andam juntos, nos dois sentidos, fora do Follow-up (migration 0657, v1.9.74) ----
+-- Ver o cabeçalho de supabase/migrations/20261208140000_0657_iavek_cartao_e_conversa_juntos.sql.
+create or replace function public.fn_iavek_lead_segue_a_conversa()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_fu uuid;
+  v_eu uuid := auth.uid();
+  r record;
+begin
+  if new.assigned_to_user_id is not null
+     and new.assigned_to_user_id is distinct from old.assigned_to_user_id
+     and new.contact_id is not null
+     and coalesce(new.is_group, false) = false
+  then
+    select nullif(o.settings->'esteira'->'followup'->>'pipeline_id', '')::uuid into v_fu
+      from public.organizations o where o.id = new.organization_id;
+    for r in
+      update public.crm_leads l
+         set owner_user_id = new.assigned_to_user_id,
+             owner_agent_id = null,
+             owner_kind = 'user',
+             assigned_at = now()
+        from public.crm_leads antes
+       where antes.id = l.id
+         and l.organization_id = new.organization_id
+         and l.contact_id = new.contact_id
+         and l.status = 'open'
+         and l.owner_user_id is distinct from new.assigned_to_user_id
+         and (
+           l.pipeline_id is distinct from v_fu
+           or (l.owner_user_id is null and l.owner_agent_id is null)
+           or l.owner_user_id = old.assigned_to_user_id
+         )
+      returning l.id, l.contact_id, l.pipeline_id, antes.owner_user_id as de
+    loop
+      insert into public.crm_lead_activities
+        (organization_id, lead_id, contact_id, source_module, source_id, type, actor_kind, performed_by_user_id, reason, payload, metadata, performed_at)
+      values (new.organization_id, r.id, r.contact_id, 'iavek.junto', new.id, 'owner_changed',
+              case when v_eu is null then 'rule' else 'user' end, v_eu,
+              'Trocou o responsável junto com a conversa',
+              jsonb_build_object('from_user_id', r.de, 'to_user_id', new.assigned_to_user_id, 'conversation_id', new.id),
+              jsonb_build_object('origem', 'gatilho_0657'), now());
+    end loop;
+  end if;
+  return null;
+end;
+$$;
+revoke execute on function public.fn_iavek_lead_segue_a_conversa() from public, anon, authenticated;
+
+create or replace function public.fn_iavek_conversa_segue_o_cartao()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_fu uuid;
+  v_eu uuid := auth.uid();
+  v_conv record;
+begin
+  if new.owner_user_id is null
+     or new.owner_user_id is not distinct from old.owner_user_id
+     or new.status <> 'open'
+     or new.contact_id is null
+  then
+    return null;
+  end if;
+  select nullif(o.settings->'esteira'->'followup'->>'pipeline_id', '')::uuid into v_fu
+    from public.organizations o where o.id = new.organization_id;
+  if new.pipeline_id is not distinct from v_fu then
+    return null;
+  end if;
+  select c.id, c.assigned_to_user_id into v_conv
+    from public.conversations c
+   where c.organization_id = new.organization_id
+     and c.contact_id = new.contact_id
+     and coalesce(c.is_group, false) = false
+     and c.status <> 'archived'
+   order by c.last_message_at desc nulls last
+   limit 1;
+  if v_conv.id is null
+     or v_conv.assigned_to_user_id is null
+     or v_conv.assigned_to_user_id = new.owner_user_id
+  then
+    return null;
+  end if;
+  begin
+    perform set_config('iavek.conversa_segue_o_cartao', 'on', true);
+    perform public.fn_conversation_assign(new.organization_id, v_conv.id, new.owner_user_id, 'transfer');
+    perform set_config('iavek.conversa_segue_o_cartao', '', true);
+    insert into public.crm_lead_activities
+      (organization_id, lead_id, contact_id, source_module, source_id, type, actor_kind, performed_by_user_id, reason, payload, metadata, performed_at)
+    values (new.organization_id, new.id, new.contact_id, 'iavek.junto', v_conv.id, 'conversation_transferred',
+            case when v_eu is null then 'rule' else 'user' end, v_eu,
+            'Transferiu a conversa junto com o responsável do negócio',
+            jsonb_build_object('from_user_id', v_conv.assigned_to_user_id, 'to_user_id', new.owner_user_id, 'conversation_id', v_conv.id),
+            jsonb_build_object('origem', 'gatilho_0657'), now());
+  exception when others then
+    perform set_config('iavek.conversa_segue_o_cartao', '', true);
+    raise warning 'iavek 0657: a conversa % não seguiu o cartão %: %', v_conv.id, new.id, sqlerrm;
+  end;
+  return null;
+end;
+$$;
+revoke execute on function public.fn_iavek_conversa_segue_o_cartao() from public, anon, authenticated;
+
+drop trigger if exists trg_iavek_conversa_segue_o_cartao on public.crm_leads;
+create trigger trg_iavek_conversa_segue_o_cartao
+  after update of owner_user_id on public.crm_leads
+  for each row execute function public.fn_iavek_conversa_segue_o_cartao();
+
+create or replace function public.fn_iavek_responsavel_no_alcance()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if auth.uid() is null or new.assigned_to_user_id is not distinct from old.assigned_to_user_id then
+    return new;
+  end if;
+  if coalesce(current_setting('iavek.conversa_segue_o_cartao', true), '') = 'on' then
+    return new;
+  end if;
+  if public.fn_is_platform_admin()
+     or exists (select 1 from public.fn_iavek_visao_de_conversas() v
+                 where v.org_id = old.organization_id
+                   and (v.ve_tudo
+                        or old.assigned_to_user_id = auth.uid()
+                        or (old.assigned_to_user_id is null and v.ve_sem_dono)))
+     or exists (select 1 from public.fn_iavek_contatos_que_guardo() g
+                 where g.org_id = old.organization_id and g.contato_id = old.contact_id) then
+    return new;
+  end if;
+  raise exception 'conversa_fora_do_alcance' using errcode = 'PT404';
+end;
+$$;
+revoke execute on function public.fn_iavek_responsavel_no_alcance() from public, anon, authenticated;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
