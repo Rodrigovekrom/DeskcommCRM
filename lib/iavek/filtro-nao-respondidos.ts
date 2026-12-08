@@ -44,7 +44,7 @@ export function semConversa(l: Filtravel): boolean {
 
 export function naoRespondido(l: Filtravel): boolean {
   if (l.status !== "open") return false;
-  // v1.9.74 (atrás da chave IAVEK_NOVO_PARA_VOCE, lib/iavek/novo-para-voce.ts): o cartão recebido e ainda não aberto.
+  // v1.9.74 (Rodrigo 08/12; lib/iavek/novo-para-voce.ts): o cartão recebido que o novo dono ainda não respondeu.
   if (l.novo_para_voce === true) return true;
   if (semConversa(l)) return true;
   return ultimaEhDoCliente(l.conversa!);

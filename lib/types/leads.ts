@@ -100,8 +100,8 @@ export interface Lead {
    * com o client de serviço, filtrado pela org: o outro costuma ser de outra pessoa). Ausente = não há.
    */
   /**
-   * ia.vek v1.9.74 (derivado, só com a chave IAVEK_NOVO_PARA_VOCE ligada): o cartão chegou a quem olha e ela ainda não
-   * abriu a conversa. Entra no "Não respondidos" (lib/iavek/novo-para-voce.ts). Ausente = não.
+   * ia.vek v1.9.74 (derivado; Rodrigo 08/12): o cartão chegou a quem olha e ela ainda não respondeu ao cliente desde
+   * então. Entra no "Não respondidos" (lib/iavek/novo-para-voce.ts). Ausente = não.
    */
   novo_para_voce?: boolean;
   outro_cartao_aberto?: { lead_id: string; pipeline_id: string; owner_user_id: string | null; dono_nome: string | null };

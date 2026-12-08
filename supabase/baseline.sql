@@ -51534,6 +51534,23 @@ end;
 $$;
 revoke execute on function public.fn_iavek_responsavel_no_alcance() from public, anon, authenticated;
 
+-- ---- ia.vek: os marcos do sistema; novo_para_voce_desde = a hora da troca (migration 0658, v1.9.74) ----
+-- Só tabela (sem função). Ver o cabeçalho de supabase/migrations/20261208170000_0658_iavek_marcos.sql.
+create table if not exists public.iavek_marcos (
+  chave text primary key check (length(chave) between 1 and 60),
+  em timestamptz not null default now()
+);
+comment on table public.iavek_marcos is
+  'ia.vek v1.9.74 (0658): marcos do sistema (chave -> instante), gravados uma vez. novo_para_voce_desde = a hora em que a 0658 entrou. Só do servidor; sem dado de cliente.';
+
+alter table public.iavek_marcos enable row level security;
+revoke all on public.iavek_marcos from public, anon, authenticated;
+grant select, insert, update, delete on public.iavek_marcos to service_role;
+
+insert into public.iavek_marcos (chave, em) values ('novo_para_voce_desde', now()) on conflict (chave) do nothing;
+
+notify pgrst, 'reload schema';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

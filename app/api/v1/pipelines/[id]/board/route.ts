@@ -639,9 +639,11 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const nomes = new Map(etapasVisiveis.map((st) => [st.id, st.name] as const));
   const leituras = await leiturasDoQuadro(supabase, orgId, user.id, ehAdmin, juntos, (id) => nomes.get(id));
   if (leituras.error) return fail("internal_error", leituras.error, 500, { requestId });
-  // v1.9.74: o cartão recebido e ainda não aberto por quem olha (só com a chave ligada; lib/iavek/novo-para-voce.ts).
-  const desde = novoParaVoceDesde();
-  const novos = desde === null ? null : await novosParaVoce(supabase, orgId, user.id, juntos, desde);
+  // v1.9.74 (Rodrigo 08/12): o cartão recebido fica nos "Não respondidos" do novo dono até ELE responder
+  // (lib/iavek/novo-para-voce.ts; o "desde" é o marco da 0658; IAVEK_NOVO_PARA_VOCE=desligado é o disjuntor).
+  const servico = isServiceRoleConfigured() ? createAdminClient() : null;
+  const desde = await novoParaVoceDesde(servico);
+  const novos = desde === null ? null : await novosParaVoce(servico ?? supabase, orgId, user.id, juntos, desde);
   if (novos?.error) return fail("internal_error", novos.error, 500, { requestId });
   const leadsDoQuadro = juntos.map((l) => {
     const lido = leituras.porLead.get(l.id);
