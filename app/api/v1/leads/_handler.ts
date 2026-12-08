@@ -17,6 +17,7 @@ import { resolveOwnerPatch, type OwnerPatch, type OwnerPatchInput } from "@/lib/
 import { emitLeadActivity, stageChangeReason } from "@/lib/leads/activity-emitter";
 import { listaLegivel } from "@/lib/leads/activity-vocabulary";
 import { conversaSegueODono } from "@/lib/iavek/conversa-segue-o-dono";
+import { MENSAGEM_DA_RECUSA, recusaDaTrocaDeDono } from "@/lib/iavek/troca-de-dono";
 import { logger } from "@/lib/logger";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { camposAlterados } from "@/lib/leads/campos-alterados";
@@ -955,6 +956,31 @@ export async function updateLeadHandler(
     ? Object.fromEntries(Object.entries(patch).filter(([k]) => !["owner_user_id", "owner_agent_id", "owner_kind", "assigned_at"].includes(k)))
     : patch;
   if (Object.keys(patchDaSessao).length === 0) patchDaSessao.updated_at = new Date().toISOString();
+  // (Lupa 193726, risco 1) a regra da função conferida ANTES de gravar qualquer campo: recusa inteira, nada pela metade.
+  if (donoPelaFuncao && novoDono) {
+    const admin = createAdminClient();
+    const { data: membros } = await admin
+      .from("user_organizations")
+      .select("user_id, role, interface_settings")
+      .eq("organization_id", ctx.organization_id)
+      .is("revoked_at", null)
+      .in("user_id", [ctx.actor.id, novoDono]);
+    const lista = (membros ?? []) as Array<{ user_id: string; role: string; interface_settings: { funcao?: string } | null }>;
+    const eu = lista.find((m) => m.user_id === ctx.actor.id);
+    const alvo = lista.find((m) => m.user_id === novoDono);
+    const motivo = recusaDaTrocaDeDono({
+      eu: ctx.actor.id,
+      gestao: eu?.role === "manager" || eu?.role === "admin",
+      minhaFuncao: eu?.interface_settings?.funcao ?? null,
+      donoDeAgora: donoAntes.user,
+      statusDoLead: String((existing as { status?: string }).status ?? ""),
+      donoNovo: novoDono,
+      donoNovoAtivo: Boolean(alvo && ["agent", "manager", "admin"].includes(alvo.role)),
+    });
+    if (motivo) {
+      throw new ApiError(403, "responsavel_so_gestao", undefined, ctx.requestId, traduzir(MENSAGEM_DA_RECUSA[motivo], ctx.idioma ?? "pt-BR"));
+    }
+  }
   const { data: updated, error: updErr } = await supabase
     .from("crm_leads")
     .update(patchDaSessao)
@@ -986,8 +1012,8 @@ export async function updateLeadHandler(
     });
     if (trocaErr) {
       throw new ApiError(
-        trocaErr.code === "42501" ? 403 : 500,
-        trocaErr.code === "42501" ? "responsavel_so_gestao" : "internal_error",
+        trocaErr.code === "42501" ? 403 : trocaErr.code === "22023" ? 400 : 500,
+        trocaErr.code === "42501" ? "responsavel_so_gestao" : trocaErr.code === "22023" ? "validation_failed" : "internal_error",
         undefined,
         ctx.requestId,
         traduzir(trocaErr.message.replace(/^trocar_dono: /, ""), ctx.idioma ?? "pt-BR"),
