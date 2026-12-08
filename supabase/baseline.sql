@@ -51392,7 +51392,7 @@ as $$
 declare
   v_fu uuid;
   v_eu uuid := auth.uid();
-  r record;
+  v_lead record;
 begin
   if new.assigned_to_user_id is not null
      and new.assigned_to_user_id is distinct from old.assigned_to_user_id
@@ -51401,15 +51401,10 @@ begin
   then
     select nullif(o.settings->'esteira'->'followup'->>'pipeline_id', '')::uuid into v_fu
       from public.organizations o where o.id = new.organization_id;
-    for r in
-      update public.crm_leads l
-         set owner_user_id = new.assigned_to_user_id,
-             owner_agent_id = null,
-             owner_kind = 'user',
-             assigned_at = now()
-        from public.crm_leads antes
-       where antes.id = l.id
-         and l.organization_id = new.organization_id
+    for v_lead in
+      select l.id, l.contact_id, l.owner_user_id, l.owner_agent_id
+        from public.crm_leads l
+       where l.organization_id = new.organization_id
          and l.contact_id = new.contact_id
          and l.status = 'open'
          and l.owner_user_id is distinct from new.assigned_to_user_id
@@ -51418,15 +51413,30 @@ begin
            or (l.owner_user_id is null and l.owner_agent_id is null)
            or l.owner_user_id = old.assigned_to_user_id
          )
-      returning l.id, l.contact_id, l.pipeline_id, antes.owner_user_id as de
+       order by l.id
     loop
-      insert into public.crm_lead_activities
-        (organization_id, lead_id, contact_id, source_module, source_id, type, actor_kind, performed_by_user_id, reason, payload, metadata, performed_at)
-      values (new.organization_id, r.id, r.contact_id, 'iavek.junto', new.id, 'owner_changed',
-              case when v_eu is null then 'rule' else 'user' end, v_eu,
-              'Trocou o responsável junto com a conversa',
-              jsonb_build_object('from_user_id', r.de, 'to_user_id', new.assigned_to_user_id, 'conversation_id', new.id),
-              jsonb_build_object('origem', 'gatilho_0657'), now());
+      begin
+        update public.crm_leads l
+           set owner_user_id = new.assigned_to_user_id,
+               owner_agent_id = null,
+               owner_kind = 'user',
+               assigned_at = now()
+         where l.id = v_lead.id
+           and l.status = 'open'
+           and l.owner_user_id is distinct from new.assigned_to_user_id;
+        if found then
+          insert into public.crm_lead_activities
+            (organization_id, lead_id, contact_id, source_module, source_id, type, actor_kind, performed_by_user_id, reason, payload, metadata, performed_at)
+          values (new.organization_id, v_lead.id, v_lead.contact_id, 'iavek.junto', new.id, 'owner_changed',
+                  case when v_eu is null then 'rule' else 'user' end, v_eu,
+                  'Trocou o responsável junto com a conversa',
+                  jsonb_build_object('from_user_id', v_lead.owner_user_id, 'from_agent_id', v_lead.owner_agent_id,
+                                     'to_user_id', new.assigned_to_user_id, 'conversation_id', new.id),
+                  jsonb_build_object('origem', 'gatilho_0657'), now());
+        end if;
+      exception when others then
+        raise warning 'iavek 0657: o cartão % não seguiu a conversa %: %', v_lead.id, new.id, sqlerrm;
+      end;
     end loop;
   end if;
   return null;
@@ -51506,7 +51516,7 @@ begin
   if auth.uid() is null or new.assigned_to_user_id is not distinct from old.assigned_to_user_id then
     return new;
   end if;
-  if coalesce(current_setting('iavek.conversa_segue_o_cartao', true), '') = 'on' then
+  if coalesce(current_setting('iavek.conversa_segue_o_cartao', true), '') = 'on' and pg_trigger_depth() > 1 then
     return new;
   end if;
   if public.fn_is_platform_admin()

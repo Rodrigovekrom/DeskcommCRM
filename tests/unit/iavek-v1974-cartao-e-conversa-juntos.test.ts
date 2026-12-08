@@ -41,10 +41,15 @@ describe("0657: a conversa leva o cartão (fn_iavek_lead_segue_a_conversa)", () 
     expect(a).toContain("l.owner_user_id is distinct from new.assigned_to_user_id");
   });
 
-  it("deixa rastro: assigned_at e a linha 'owner_changed' com o dono de antes", () => {
+  it("cada cartão num bloco próprio: um recusado não derruba a conversa nem os outros", () => {
+    expect(a).toMatch(/loop\s*\n\s*begin\s*\n\s*update public\.crm_leads l/);
+    expect(a).toMatch(/exception when others then\s*\n\s*raise warning 'iavek 0657: o cartão % não seguiu a conversa %: %'/);
+  });
+
+  it("deixa rastro: assigned_at e a linha 'owner_changed' com o dono de antes (pessoa ou agente)", () => {
     expect(a).toContain("assigned_at = now()");
     expect(a).toContain("'owner_changed'");
-    expect(a).toContain("antes.owner_user_id as de");
+    expect(a).toContain("'from_user_id', v_lead.owner_user_id, 'from_agent_id', v_lead.owner_agent_id");
     expect(a).toContain("'Trocou o responsável junto com a conversa'");
   });
 });
@@ -95,7 +100,7 @@ describe("0657: o alcance deixa passar só a conversa que segue o cartão", () =
   })();
 
   it("o corpo é o de antes + SÓ o retorno pelo sinal local", () => {
-    const sinal = /  if coalesce\(current_setting\('iavek\.conversa_segue_o_cartao', true\), ''\) = 'on' then\n    return new;\n  end if;\n/;
+    const sinal = /  if coalesce\(current_setting\('iavek\.conversa_segue_o_cartao', true\), ''\) = 'on' and pg_trigger_depth\(\) > 1 then\n    return new;\n  end if;\n/;
     expect(c).toMatch(sinal);
     expect(c.replace(sinal, "")).toBe(vivo);
   });
