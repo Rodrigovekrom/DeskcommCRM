@@ -177,7 +177,9 @@ describe("painéis do Meu dia", () => {
     expect(screen.queryByText("Leads novos (72h)")).toBeNull();
   });
 
-  it("o lead que eu GUARDO mostra com quem está e o próximo passo do dono", async () => {
+  // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): a lista "que eu guardo" acabou. Mesmo que uma resposta
+  // antiga traga papel "guardiao", a tela mostra a linha comum (título e etapa), sem selo nem o passo do dono.
+  it("v1.9.75: não há mais o lead que eu GUARDO (nem selo, nem 'Com fulano')", async () => {
     mocks.org.interface_settings = { preset: "completa", funcao: "sdr" };
     mocks.resposta = {
       funcao: "sdr",
@@ -203,9 +205,10 @@ describe("painéis do Meu dia", () => {
     };
     montar();
     const lista = await screen.findByTestId("meus-leads");
-    expect(lista.textContent).toContain("Com Bruno");
-    expect(lista.textContent).toContain("Sem próximo passo marcado");
-    expect(screen.getByTestId("selo-guardiao").textContent).toBe("Você é o guardião");
+    expect(lista.textContent).toContain("Hilux · Negociação");
+    expect(lista.textContent).not.toContain("Com Bruno");
+    expect(lista.textContent).not.toContain("Sem próximo passo marcado");
+    expect(screen.queryByTestId("selo-guardiao")).toBeNull();
   });
 
   it("Gerente: números do dia, atrasos por pessoa e o funil de 30 dias", async () => {

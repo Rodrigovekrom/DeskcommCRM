@@ -3,6 +3,9 @@
  * num lead que JÁ TEM DONO, o sino vai SÓ ao Guardião do lead (a SDR, crm_leads.sdr_user_id), nunca ao vendedor; sem
  * Guardião ou com ele fora da empresa, a UMA Guardiã do rodízio (a que recebeu esse aviso há mais tempo); lista vazia,
  * gerente e admin. O lead não se move.
+ *
+ * ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o sino vai ao DONO do lead (owner_user_id), não mais ao
+ * Guardião (sdr_user_id), que deixou de ver o lead que passou. Dono fora da empresa: rodízio e gerência, como antes.
  */
 import { describe, expect, it, vi } from "vitest";
 
@@ -15,11 +18,14 @@ const PALOMA = "33333333-3333-4333-8333-333333333333";
 const VENDEDOR = "44444444-4444-4444-8444-444444444444";
 
 interface Cenario {
+  dono?: string | null;
   sdr: string | null;
   ativos: string[];
   lista: string[];
   anteriores?: Array<{ user_id: string; created_at: string }>;
   gerencia?: string[];
+  /** v1.9.75: quem tem a função 'gerente' (ativo). */
+  gerentes?: string[];
 }
 
 /** Dublê do supabase-js: cada consulta guarda os filtros e responde pelo cenário. */
@@ -53,7 +59,7 @@ function dublar(c: Cenario) {
           },
           error: null,
         };
-      if (tabela === "crm_leads") return { data: { sdr_user_id: c.sdr }, error: null };
+      if (tabela === "crm_leads") return { data: { owner_user_id: c.dono ?? null, sdr_user_id: c.sdr }, error: null };
       if (tabela === "user_organizations") {
         const u = f.user_id as string;
         return { data: c.ativos.includes(u) ? { user_id: u } : null, error: null };
@@ -64,6 +70,9 @@ function dublar(c: Cenario) {
       if (tabela === "user_organizations" && f["in:user_id"]) {
         const pedidos = f["in:user_id"] as string[];
         return res({ data: pedidos.filter((u) => c.ativos.includes(u)).map((user_id) => ({ user_id })), error: null });
+      }
+      if (tabela === "user_organizations" && f["interface_settings->>funcao"] === "gerente") {
+        return res({ data: (c.gerentes ?? []).map((user_id) => ({ user_id })), error: null });
       }
       if (tabela === "user_organizations" && f["in:role"]) {
         return res({ data: (c.gerencia ?? []).map((user_id) => ({ user_id, role: "manager" })), error: null });
@@ -101,49 +110,36 @@ function destinos(inserts: Array<{ tabela: string; linhas: unknown }>) {
     .flatMap((i) => i.linhas as Array<{ user_id: string; dados: { evento: string; por?: string } }>);
 }
 
-describe("v1.9.60 (CRM-422): aviso do grupo num lead que já tem dono", () => {
-  it("vai SÓ ao Guardião do lead, nunca ao vendedor dono", async () => {
-    const d = dublar({ sdr: GUARDIA, ativos: [GUARDIA, DAIANE, PALOMA, VENDEDOR], lista: [DAIANE, PALOMA] });
+describe("v1.9.60 (CRM-422) / v1.9.75: aviso do grupo num lead que já tem dono vai ao GERENTE", () => {
+  // Decisão de 15/11 (CRM-422): 'só ao Guardião, nunca ao vendedor'. Com 'só o responsável vê' (v1.9.75) o Guardião deixou
+  // de ver o lead que passou; a decisão MUDOU para 'só ao gerente' (Maestro 190352), nunca ao vendedor nem ao Guardião.
+  it("vai SÓ ao gerente: nem ao dono (vendedor), nem ao Guardião, nem ao rodízio", async () => {
+    const d = dublar({ dono: VENDEDOR, sdr: GUARDIA, ativos: [GUARDIA, DAIANE, PALOMA, VENDEDOR], lista: [DAIANE, PALOMA], gerentes: ["G1"] });
     const res = await tratarAvisoDeAjuda(d.db, linha());
     expect(res.status).toBe("ok");
-    expect(res.detail).toBe("ja_tem_dono:telefone:guardiao");
+    expect(res.detail).toBe("ja_tem_dono:telefone:gerente");
     const ds = destinos(d.inserts);
-    expect(ds.map((x) => x.user_id)).toEqual([GUARDIA]);
+    expect(ds.map((x) => x.user_id)).toEqual(["G1"]);
     expect(ds[0]!.dados.evento).toBe(EVENTO_LEAD_COM_DONO);
-    expect(JSON.stringify(d.inserts)).not.toContain(VENDEDOR);
-    expect(JSON.stringify(d.inserts)).not.toMatch(/98765/);
+    const tudo = JSON.stringify(d.inserts);
+    for (const quem of [VENDEDOR, GUARDIA, DAIANE, PALOMA]) expect(tudo).not.toContain(quem);
+    expect(tudo).not.toMatch(/98765/);
   });
 
-  it("sem Guardião: a Guardiã do rodízio que recebeu esse aviso há mais tempo", async () => {
-    const d = dublar({
-      sdr: null,
-      ativos: [DAIANE, PALOMA],
-      lista: [DAIANE, PALOMA],
-      anteriores: [{ user_id: DAIANE, created_at: "2026-11-17T10:00:00Z" }],
-    });
-    const alvo = await quemAvisarNoLeadComDono(d.db, "org", "L1", d.settings);
-    expect(alvo).toEqual({ destinos: [PALOMA], por: "rodizio" });
+  it("todos os gerentes ativos recebem", async () => {
+    const d = dublar({ sdr: null, ativos: [], lista: [], gerentes: ["G1", "G2"] });
+    expect(await quemAvisarNoLeadComDono(d.db, "org", "L1", d.settings)).toEqual({ destinos: ["G1", "G2"], por: "gerente" });
   });
 
-  it("rodízio sem histórico: a ordem da lista desempata", async () => {
-    const d = dublar({ sdr: null, ativos: [DAIANE, PALOMA], lista: [PALOMA, DAIANE] });
-    expect(await quemAvisarNoLeadComDono(d.db, "org", "L1", d.settings)).toEqual({ destinos: [PALOMA], por: "rodizio" });
-  });
-
-  it("Guardião fora da empresa conta como sem Guardião", async () => {
-    const d = dublar({ sdr: GUARDIA, ativos: [DAIANE], lista: [PALOMA, DAIANE] });
-    expect(await quemAvisarNoLeadComDono(d.db, "org", "L1", d.settings)).toEqual({ destinos: [DAIANE], por: "rodizio" });
-  });
-
-  it("lista vazia ou sem ninguém ativo: gerente e admin, para o aviso não se perder", async () => {
-    const d = dublar({ sdr: null, ativos: [], lista: [DAIANE], gerencia: ["M1", "A1"] });
+  it("sem gerente ativo: gerente e admin pelo papel (a gerência), para o aviso não se perder", async () => {
+    const d = dublar({ sdr: null, ativos: [], lista: [DAIANE], gerentes: [], gerencia: ["M1", "A1"] });
     expect(await quemAvisarNoLeadComDono(d.db, "org", "L1", d.settings)).toEqual({ destinos: ["M1", "A1"], por: "gerencia" });
-    const vazio = dublar({ sdr: null, ativos: [], lista: [], gerencia: [] });
+    const vazio = dublar({ sdr: null, ativos: [], lista: [], gerentes: [], gerencia: [] });
     expect(await quemAvisarNoLeadComDono(vazio.db, "org", "L1", vazio.settings)).toEqual({ destinos: [], por: "ninguem" });
   });
 
   it("controle: o lead não se move (nenhuma escrita além do sino)", async () => {
-    const d = dublar({ sdr: GUARDIA, ativos: [GUARDIA], lista: [] });
+    const d = dublar({ dono: VENDEDOR, sdr: GUARDIA, ativos: [VENDEDOR], lista: [], gerentes: ["G1"] });
     await tratarAvisoDeAjuda(d.db, linha());
     expect(d.inserts.every((i) => i.tabela === "notificacoes")).toBe(true);
   });

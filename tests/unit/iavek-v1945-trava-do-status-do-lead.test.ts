@@ -16,6 +16,8 @@ const BASELINE = readFileSync(join(process.cwd(), "supabase", "baseline.sql"), "
 
 /** Decididas em 11/11 (v1.9.45). Ver docs/iavek/compra-futura-impacto.md, seção 1. */
 const DECIDIDAS = [
+  // v1.9.75 (0659): fora da gestão, só o lead 'open' troca de dono; o 'future' (Compra futura) só a gerência.
+  "fn_iavek_trocar_dono_do_lead",
   "fn_atrito_metrics",
   "fn_attendant_metrics",
   "fn_crm_lead_close_on_stage",

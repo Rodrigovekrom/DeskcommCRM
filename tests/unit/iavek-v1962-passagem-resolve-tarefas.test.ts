@@ -150,6 +150,7 @@ const TROCA = { tipo: "trocar_vendedor", vendedor_id: VENDEDOR, motivo: "Cliente
 describe("v1.9.62 (D4 1A): a passagem por pessoa exige as tarefas resolvidas", () => {
   it("com tarefa de pessoa aberta: 409 tarefas_abertas com a lista, e o dono NÃO muda", async () => {
     abertas = [{ id: TAREFA, title: "Retornar", assigned_to: VENDEDOR, due_date: null, status: "pending" }];
+    papel = "manager"; // v1.9.75 ('só o responsável vê'): trocar o vendedor é só da gerência
     const res = await passar(TROCA);
     expect(res.status).toBe(409);
     const corpo = (await res.json()) as { error: { code: string; details: { tarefas: Array<{ id: string }> } } };
@@ -162,6 +163,7 @@ describe("v1.9.62 (D4 1A): a passagem por pessoa exige as tarefas resolvidas", (
   it("a transação acha tarefa que nasceu no meio: 409 tarefas_abertas (a recusa vem do banco)", async () => {
     lead = { ...lead, owner_user_id: "outro-vendedor" };
     passagemResponde = { ok: false, motivo: "tarefas_abertas", tarefas: [{ id: TAREFA }] };
+    papel = "manager"; // v1.9.75 ('só o responsável vê'): trocar o vendedor é só da gerência
     const res = await passar(TROCA);
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("tarefas_abertas");
@@ -170,6 +172,7 @@ describe("v1.9.62 (D4 1A): a passagem por pessoa exige as tarefas resolvidas", (
   it("outra pessoa mudou o dono no meio: 409 state_conflict", async () => {
     lead = { ...lead, owner_user_id: "outro-vendedor" };
     passagemResponde = { ok: false, motivo: "dono_mudou" };
+    papel = "manager"; // v1.9.75 ('só o responsável vê'): trocar o vendedor é só da gerência
     const res = await passar(TROCA);
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("state_conflict");
@@ -177,6 +180,7 @@ describe("v1.9.62 (D4 1A): a passagem por pessoa exige as tarefas resolvidas", (
 
   it("sem tarefa de pessoa aberta: passa, e as automáticas fecham depois da troca de dono", async () => {
     lead = { ...lead, owner_user_id: "outro-vendedor" };
+    papel = "manager"; // v1.9.75 ('só o responsável vê'): trocar o vendedor é só da gerência
     const res = await passar(TROCA);
     expect(res.status).toBe(200);
     expect(donosMudados).toBe(1);

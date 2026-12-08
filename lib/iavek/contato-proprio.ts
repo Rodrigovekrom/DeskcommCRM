@@ -5,10 +5,11 @@
  * só para o próprio lead/cliente; o admin liga para qualquer um. O gerente não
  * liga para a carteira dos outros (estratégia é do admin).
  *
- * "Meu" = sou o dono (`owner_user_id`) ou o SDR guardião (`sdr_user_id`,
- * migration 0579) de algum negócio do contato, ou a conversa do contato está
- * atribuída a mim. Usa o client que a rota passar, sempre filtrando a
- * organização à mão.
+ * "Meu" = sou o dono (`owner_user_id`) de algum negócio do contato, ou a
+ * conversa do contato está atribuída a mim. Usa o client que a rota passar,
+ * sempre filtrando a organização à mão.
+ * ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o SDR guardião
+ * (`sdr_user_id`) deixou de contar: ele não liga mais para o lead que passou.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -26,7 +27,7 @@ export async function ehContatoProprio(
       .select("id", { count: "exact", head: true })
       .eq("organization_id", orgId)
       .eq("contact_id", contatoId)
-      .or(`owner_user_id.eq.${userId},sdr_user_id.eq.${userId}`),
+      .eq("owner_user_id", userId),
     db
       .from("conversations")
       .select("id", { count: "exact", head: true })

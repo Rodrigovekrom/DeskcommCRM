@@ -5,8 +5,9 @@
  *   - /api/v1/iavek/pedidos-de-agendamento: quem só VISUALIZA é recusado; na clínica (sem marcar direto), a SDR cai no
  *     PEDIDO pendente; na loja, ninguém cria pedido pendente (o vendedor marca para si, e os outros escolhem o
  *     vendedor: 422);
- *   - /api/v1/iavek/esteira/manter: o 403 para quem não é o dono, o guardião, o gerente nem o admin, mesmo chamando a
+ *   - /api/v1/iavek/esteira/manter: o 403 para quem não é o dono, o gerente nem o admin, mesmo chamando a
  *     rota direto; quem só visualiza é recusado antes de ler o lead.
+ * ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o guardião (sdr_user_id) saiu de quem mantém: 403.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -158,9 +159,15 @@ describe("CRM-536: o relógio 'Manter por mais 72h' (a rota recusa quem não pod
     expect(estado.atualizou).toBe(0);
   });
 
+  it("v1.9.75: o guardião (sdr_user_id) que passou o lead: 403, e nada muda", async () => {
+    estado.eu = "u-guardiao";
+    const r = await manter(corpo({ lead_id: ID }));
+    expect(r.status).toBe(403);
+    expect(estado.atualizou).toBe(0);
+  });
+
   for (const [quem, eu, papel] of [
     ["o dono", "u-dono", "agent"],
-    ["o guardião", "u-guardiao", "agent"],
     ["o gerente", "u-outro", "manager"],
     ["o admin", "u-outro", "admin"],
   ] as const) {

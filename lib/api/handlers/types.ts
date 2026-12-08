@@ -103,6 +103,11 @@ export interface HandlerCtx {
    */
   iavekTrocaResponsavel?: boolean;
   /**
+   * ia.vek v1.9.75 (0659): o pedido veio pela SESSÃO de uma pessoa; a troca do dono para outra pessoa vai pela
+   * fn_iavek_trocar_dono_do_lead (a RLS recusaria o UPDATE direto). Só a rota preenche; nunca vem do corpo.
+   */
+  iavekTrocaDonoPelaFuncao?: true;
+  /**
    * ia.vek 0613 (CRM-255/257): a organização é LOJA (sem modo agendamento) e a agenda vale para toda a
    * equipe: o colega pode mexer e dá para concluir antes do início. A rota da agenda decide; ausente = regra antiga.
    */

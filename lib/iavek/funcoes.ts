@@ -72,7 +72,8 @@ export const DESTINOS_DA_FUNCAO: Record<Funcao, readonly string[]> = {
   // Saem Entrada de leads, Tarefas, Contatos, Chamadas e Respostas rápidas. É
   // apresentação: o sino e os links diretos para a conversa continuam abrindo.
   // v1.9.7: + o Space do guardião, entre Meus leads e Agenda.
-  sdr: ["/app/meu-dia", "/app/pipeline", "/app/space-do-guardiao", "/app/agenda", "/app/meus-numeros"],
+  // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o Space do guardião saiu (o guardião não vê mais o que passou).
+  sdr: ["/app/meu-dia", "/app/pipeline", "/app/agenda", "/app/meus-numeros"],
   // v1.9.7 (Rodrigo, 30/10): "exatamente" Meu dia · Meus leads · Agenda · Meus
   // dados. Saem Entrada de leads, Respostas rápidas, Funis, Contatos, Tarefas e
   // os "Ver tudo". Só menu: as rotas seguem abertas (sino, links diretos, a
@@ -172,7 +173,6 @@ export const MENU_DA_FUNCAO: Partial<
       itens: [
         { href: "/app/meu-dia", label: "Meu dia" },
         { href: "/app/pipeline", label: "Meus leads" },
-        { href: "/app/space-do-guardiao", label: "Space do guardião" },
         { href: "/app/agenda", label: "Agenda" },
         { href: "/app/meus-numeros", label: "Meus dados" },
       ],

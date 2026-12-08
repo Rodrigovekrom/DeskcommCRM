@@ -8,8 +8,9 @@
  *                  'excluida_ao_passar': fica na linha do tempo e volta se foi engano) ou `voltar` (a excluída neste
  *                  passo volta a 'pending').
  *
- * Quem pode: quem enxerga o lead pela SESSÃO e cuida dele (dono, guardião), a gerência, ou quem passa por função (SDR,
+ * Quem pode: quem enxerga o lead pela SESSÃO e cuida dele (o dono), a gerência, ou quem passa por função (SDR,
  * SDR de Follow-up, suporte). Service role, SEMPRE filtrando a organização e o lead (a tarefa tem de ser DESTE lead).
+ * ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o guardião (sdr_user_id) saiu da lista de quem pode.
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -49,7 +50,6 @@ async function podeResolver(authz: Autorizado, leadId: string): Promise<boolean>
   return (
     roleAtLeast(authz.org.role, "manager") ||
     lead.owner_user_id === eu ||
-    lead.sdr_user_id === eu ||
     funcao === "sdr" ||
     funcao === "sdr_followup" ||
     funcao === "suporte"

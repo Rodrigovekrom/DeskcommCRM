@@ -5,6 +5,10 @@
  * vendedor, o cronômetro das horas do ciclo e "Passar a outro vendedor" com
  * motivo (o mesmo POST do CRM-209). Objetivo: nenhum lead passa das 72h sem
  * um sim ou um não do cliente. Quem decide o que entra é o servidor.
+ *
+ * ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): SEM USO. A página /app/space-do-guardiao só redireciona ao
+ * Meu dia e a rota responde a lista vazia. O arquivo fica até ser removido junto no commit (git rm), porque as cercas
+ * que varrem os arquivos do repositório leem a lista do git.
  */
 import { useEffect, useState } from "react";
 import Link from "next/link";

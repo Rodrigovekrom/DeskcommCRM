@@ -60,10 +60,10 @@ function bancoFalso() {
 const AGORA = new Date("2027-02-23T15:00:00Z"); // limite = 02/03/2027
 const lead = (id: string, extra: Record<string, unknown> = {}) => ({
   id, organization_id: "org", title: `Lead ${id}`, status: "future", compra_futura_mes: "2027-03-01",
-  compra_futura_vendedor_id: "vendedor", sdr_user_id: "guardiao", compra_futura_tarefa_em: null, ...extra,
+  compra_futura_vendedor_id: "vendedor", owner_user_id: "dono", sdr_user_id: "guardiao", compra_futura_tarefa_em: null, ...extra,
 });
 
-beforeEach(() => Object.assign(e, { leads: [], membrosAtivos: ["vendedor", "guardiao"], tarefas: [], falharTarefa: false }));
+beforeEach(() => Object.assign(e, { leads: [], membrosAtivos: ["vendedor", "dono", "guardiao"], tarefas: [], falharTarefa: false }));
 
 describe("v1.9.45 (CRM-294): a ligação dos 7 dias antes", () => {
   it("o limite é hoje + 7 dias, no fuso de São Paulo", () => {
@@ -79,15 +79,24 @@ describe("v1.9.45 (CRM-294): a ligação dos 7 dias antes", () => {
     expect(e.leads[0]!.compra_futura_tarefa_em).not.toBeNull();
   });
 
-  it("⭐ o vendedor saiu da loja: vai para o GUARDIÃO do lead", async () => {
-    e.membrosAtivos = ["guardiao"];
+  // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): a reserva é o DONO atual, nunca mais o guardião.
+  it("⭐ o vendedor saiu da loja: vai para o DONO atual do lead, não para o guardião", async () => {
+    e.membrosAtivos = ["dono", "guardiao"];
     e.leads = [lead("b")];
     const r = await rodarCompraFutura(bancoFalso(), "org", AGORA);
-    expect(r).toMatchObject({ tarefas: 1, paraOGuardiao: 1 });
-    expect(e.tarefas[0]).toMatchObject({ atribuirA: { usuario_id: "guardiao" } });
+    expect(r).toMatchObject({ tarefas: 1, paraODono: 1 });
+    expect(e.tarefas[0]).toMatchObject({ atribuirA: { usuario_id: "dono" } });
   });
 
-  it("sem vendedor nem guardião ativos: SEM dono (nunca para quem saiu)", async () => {
+  it("v1.9.75: só o guardião ativo (vendedor e dono saíram): SEM dono, o guardião não recebe", async () => {
+    e.membrosAtivos = ["guardiao"];
+    e.leads = [lead("b2")];
+    const r = await rodarCompraFutura(bancoFalso(), "org", AGORA);
+    expect(r).toMatchObject({ tarefas: 1, semDono: 1, paraODono: 0 });
+    expect(e.tarefas[0]).toMatchObject({ atribuirA: "ninguem" });
+  });
+
+  it("sem vendedor nem dono ativos: SEM dono (nunca para quem saiu)", async () => {
     e.membrosAtivos = [];
     e.leads = [lead("c")];
     const r = await rodarCompraFutura(bancoFalso(), "org", AGORA);

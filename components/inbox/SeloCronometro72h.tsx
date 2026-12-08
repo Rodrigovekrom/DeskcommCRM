@@ -33,7 +33,7 @@ const CLASSES = {
  * sai do funil de entrada (a rota devolve `cronometro: null`).
  *
  * ia.vek CRM-536 (decisão 3A do Rodrigo): com `clicavel` (o painel das 72h), o PRÓPRIO relógio é o "Manter por mais
- * 72h", para quem pode manter (`pode_manter`, a MESMA regra da rota: o dono, o guardião, o gerente e o admin). Ele
+ * 72h", para quem pode manter (`pode_manter`, a MESMA regra da rota: o dono, o gerente e o admin; o guardião saiu na v1.9.75). Ele
  * pergunta antes e chama a mesma rota do antigo botão "Manter em negociação". Para os outros, fica só leitura. Quem
  * decide é a rota (403 para quem não pode); a tela só não oferece.
  */

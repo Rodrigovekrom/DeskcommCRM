@@ -69,11 +69,13 @@ export async function vendedoresDaLoja(
 
 /**
  * Pacote de segurança (31/10): ao marcar para o vendedor, o SDR passa o lead SEM
- * dono, o DELE e o que ele GUARDA. O de outra pessoa da loja, só a gerência.
+ * dono e o DELE. O de outra pessoa da loja, só a gerência.
+ * ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o que ele GUARDA
+ * (`sdr_user_id`, já com outro dono) não conta mais.
  */
 export function podePassarOLead(
   lead: { owner_user_id: string | null; sdr_user_id: string | null },
   eu: string,
 ): boolean {
-  return lead.owner_user_id === null || lead.owner_user_id === eu || lead.sdr_user_id === eu;
+  return lead.owner_user_id === null || lead.owner_user_id === eu;
 }

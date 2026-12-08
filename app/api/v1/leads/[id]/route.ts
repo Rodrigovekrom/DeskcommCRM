@@ -127,6 +127,8 @@ export async function PATCH(
         requestId,
         idioma,
         ...(iavekTrocaResponsavel === false ? { iavekTrocaResponsavel } : {}),
+        // v1.9.75 (0659): pela sessão de uma pessoa, a troca de dono para outra pessoa vai pela função do banco
+        ...(authz.via === "session" && actor.type === "user" ? { iavekTrocaDonoPelaFuncao: true as const } : {}),
       },
       leadId,
       input,

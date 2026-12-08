@@ -943,9 +943,21 @@ export async function updateLeadHandler(
   const tagServiceOrigin = input.tags !== undefined
     ? ctx.serviceOrigin ?? await observeServiceOrigin(createAdminClient(), ctx.organization_id, input.contact_id ?? existing.contact_id)
     : null;
+  // ia.vek v1.9.75 (0659, "só o responsável vê"; Maestro 183731): quem troca o dono pela TELA para OUTRA pessoa deixa de
+  // ver o lead no mesmo ato, e o Postgres RECUSA o UPDATE pela sessão (a linha nova tem de passar no SELECT). Então o dono
+  // vai pela fn_iavek_trocar_dono_do_lead (confere quem pede lá dentro, com o auth.uid da sessão), DEPOIS do resto do
+  // patch, que segue pela sessão enquanto a pessoa ainda vê o lead.
+  const novoDono = ownerPatch?.owner_user_id ?? null;
+  const donoPelaFuncao = Boolean(
+    ctx.iavekTrocaDonoPelaFuncao && trocouDono && novoDono && ctx.actor.type === "user" && novoDono !== ctx.actor.id,
+  );
+  const patchDaSessao: Record<string, unknown> = donoPelaFuncao
+    ? Object.fromEntries(Object.entries(patch).filter(([k]) => !["owner_user_id", "owner_agent_id", "owner_kind", "assigned_at"].includes(k)))
+    : patch;
+  if (Object.keys(patchDaSessao).length === 0) patchDaSessao.updated_at = new Date().toISOString();
   const { data: updated, error: updErr } = await supabase
     .from("crm_leads")
-    .update(patch)
+    .update(patchDaSessao)
     .eq("organization_id", ctx.organization_id)
     .eq("id", leadId)
     .select(LEAD_COLS)
@@ -964,6 +976,39 @@ export async function updateLeadHandler(
       ctx.requestId,
       traduzir("Lead não encontrado.", ctx.idioma ?? "pt-BR"),
     );
+  }
+  if (donoPelaFuncao && novoDono) {
+    const { data: troca, error: trocaErr } = await supabase.rpc("fn_iavek_trocar_dono_do_lead", {
+      p_org: ctx.organization_id,
+      p_lead: leadId,
+      p_dono_anterior: donoAntes.user,
+      p_dono: novoDono,
+    });
+    if (trocaErr) {
+      throw new ApiError(
+        trocaErr.code === "42501" ? 403 : 500,
+        trocaErr.code === "42501" ? "responsavel_so_gestao" : "internal_error",
+        undefined,
+        ctx.requestId,
+        traduzir(trocaErr.message.replace(/^trocar_dono: /, ""), ctx.idioma ?? "pt-BR"),
+      );
+    }
+    const r = (troca ?? {}) as { ok?: boolean; motivo?: string };
+    if (!r.ok) {
+      throw new ApiError(
+        409,
+        r.motivo === "dono_mudou" ? "dono_mudou" : "not_found",
+        undefined,
+        ctx.requestId,
+        traduzir(r.motivo === "dono_mudou" ? "O responsável mudou enquanto você editava. Abra o lead de novo." : "Lead não encontrado.", ctx.idioma ?? "pt-BR"),
+      );
+    }
+    Object.assign(updated as Record<string, unknown>, {
+      owner_user_id: novoDono,
+      owner_agent_id: null,
+      owner_kind: "user",
+      assigned_at: patch.assigned_at ?? new Date().toISOString(),
+    });
   }
 
   // O MERGE ATÔMICO. `updated` já provou que o lead existe e é da organização,

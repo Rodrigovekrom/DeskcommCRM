@@ -58,16 +58,15 @@ export async function GET(req: NextRequest): Promise<Response> {
     if (eConv) throw new Error(eConv.message);
     if (!conv?.contact_id || conv.is_group) return nada(requestId);
 
-    // O lead aberto deste contato em que a pessoa é a responsável (o guardião
-    // também conta pelo vínculo de guardião, que fica mesmo depois da passagem).
-    const meu = funcao === "sdr" ? `owner_user_id.eq.${eu},sdr_user_id.eq.${eu}` : `owner_user_id.eq.${eu}`;
+    // O lead aberto deste contato em que a pessoa é a responsável (o DONO).
+    // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o guardião não conta mais; quem responde é só o dono.
     const { data: lead, error: eLead } = await db
       .from("crm_leads")
       .select("id, created_at")
       .eq("organization_id", orgId)
       .eq("contact_id", conv.contact_id)
       .eq("status", "open")
-      .or(meu)
+      .eq("owner_user_id", eu)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();

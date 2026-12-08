@@ -37,6 +37,9 @@ export function funisDaVisao(
 /**
  * De quem é o recorte: a carteira da pessoa (guardião, Suporte IA, vendedor)
  * ou a loja inteira (gerente, apoio, e quem não tem função — o admin).
+ * ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): a carteira, de qualquer
+ * lado, é só a dos leads de que a pessoa é DONA (owner_user_id); quem passou o
+ * lead (sdr_user_id) deixa de vê-lo.
  */
 export type Recorte = { tipo: "carteira"; lado: "sdr" | "vendedor" } | { tipo: "loja" };
 
@@ -45,7 +48,7 @@ export function recorteDaFuncao(funcao: unknown): Recorte {
   if (f === "sdr" || f === "suporte") return { tipo: "carteira", lado: "sdr" };
   if (f === "vendedor") return { tipo: "carteira", lado: "vendedor" };
   // v1.9.50 (CRM-254, item c): o SDR de Follow-up vê TODO o funil Follow-up, inclusive os sem dono — a carteira
-  // (dono ou guardião = eu) esconderia os sem dono. Então o recorte é o da loja, e quem limita é a RLS da 0630: para
+  // (dono = eu; até a v1.9.74 também guardião = eu) esconderia os sem dono. Então o recorte é o da loja, e quem limita é a RLS da 0630: para
   // ele, o banco só devolve o funil Follow-up e os leads de que é dono ou guardião (os que reativou).
   if (f === "sdr_followup") return { tipo: "loja" };
   return { tipo: "loja" };

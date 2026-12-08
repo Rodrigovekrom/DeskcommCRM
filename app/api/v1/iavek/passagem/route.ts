@@ -95,16 +95,19 @@ function permissoes(c: Contexto, eu: string) {
   const souGuardiao = c.lead.sdr_user_id === eu;
   // v1.9.52 (Lupa 021102): o SDR de Follow-up, guardião do reativado, passa ao vendedor pelo mesmo botão do SDR.
   const sdr = c.funcao === "sdr" || c.funcao === "suporte" || c.funcao === "sdr_followup";
+  // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o guardião (sdr_user_id) não age mais sobre o lead que
+  // passou. Negociar, Reativar e "Voltar para 72h" ficam com o DONO ou a gestão; trocar o vendedor, só a gestão
+  // (o dono é o próprio vendedor). `souGuardiao` só segue para o Devolver não devolver o lead a quem já o tem.
   return {
     // v1.9.4 (28/10): o gerente também passa o lead para o vendedor, a qualquer momento.
-    negociar: c.loja && aberto && !c.noFollowup && (c.souGestor || (sdr && (souDono || souGuardiao))),
+    negociar: c.loja && aberto && !c.noFollowup && (c.souGestor || (sdr && souDono)),
     devolver: c.loja && aberto && souDono && Boolean(c.lead.sdr_user_id) && !souGuardiao,
     trocar_vendedor:
       c.loja && aberto && Boolean(c.lead.owner_user_id) && !c.noFollowup &&
-      podeTrocarVendedor({ souGuardiao, souGestor: c.souGestor, dentroDas72h: c.dentroDas72h }),
-    reativar: c.loja && aberto && c.noFollowup && (souGuardiao || souDono || c.souGestor),
+      podeTrocarVendedor({ souGuardiao: false, souGestor: c.souGestor, dentroDas72h: c.dentroDas72h }),
+    reativar: c.loja && aberto && c.noFollowup && (souDono || c.souGestor),
     // v1.9.72 (Rodrigo, 05/12): "Voltar para 72h", as MESMAS pessoas do reativar; o dono e a conversa ficam.
-    voltar_72h: c.loja && aberto && c.noFollowup && (souGuardiao || souDono || c.souGestor),
+    voltar_72h: c.loja && aberto && c.noFollowup && (souDono || c.souGestor),
   };
 }
 
@@ -236,7 +239,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   };
 
   if (p.tipo === "negociar") {
-    if (!pode.negociar) return proibido("Só o guardião do lead (ou a gerência) passa o lead para negociar.");
+    if (!pode.negociar) return proibido("Só o dono do lead (ou a gerência) passa o lead para negociar.");
     if (!(await vendedoresDaLoja(admin, orgId)).some((v) => v.id === p.vendedor_id)) {
       return fail("validation_failed", t("Escolha um vendedor da loja."), 422, { requestId });
     }
@@ -313,8 +316,8 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   if (p.tipo === "trocar_vendedor") {
     if (!pode.trocar_vendedor) {
-      // ia.vek v1.9.59.2 (CRM-438 e): o guardião troca também depois das 72h; a recusa é a mesma antes e depois.
-      return proibido("Só o guardião do lead (ou a gerência) troca o vendedor.");
+      // ia.vek v1.9.59.2 (CRM-438 e): a recusa é a mesma antes e depois das 72h. v1.9.75: o guardião não troca mais.
+      return proibido("Só a gerência troca o vendedor.");
     }
     if (p.vendedor_id === lead.owner_user_id) return fail("validation_failed", t("O lead já está com este vendedor."), 422, { requestId });
     if (!(await vendedoresDaLoja(admin, orgId)).some((v) => v.id === p.vendedor_id)) {
@@ -351,14 +354,14 @@ export async function POST(req: NextRequest): Promise<Response> {
   // v1.9.72 (Rodrigo, 05/12): "Voltar para 72h". O lead NÃO passa de mão (o dono, o guardião e a conversa ficam), então
   // a trava das tarefas de pessoa (D4 1A, que é de quem PASSA o lead) não se aplica: elas seguem com o mesmo dono.
   if (p.tipo === "voltar_72h") {
-    if (!pode.voltar_72h) return proibido("Só o guardião, o dono ou a gestão levam um lead do follow-up de volta para as 72h.");
+    if (!pode.voltar_72h) return proibido("Só o dono ou a gestão levam um lead do follow-up de volta para as 72h.");
     const r = await reativarLead(admin, ctx, lead, { atorId: eu, motivo: p.motivo ?? "Voltar para 72h na tela", manterDono: true });
     if (!r.ok) return fail("state_conflict", t("Não consegui levar o lead de volta para as 72h."), 409, { requestId, details: { causa: r.erro } });
     return feito(authz, requestId, lead.id, "voltar_72h", { para: r.para });
   }
 
   // reativar
-  if (!pode.reativar) return proibido("Só o guardião, o dono ou a gestão reativam um lead do follow-up.");
+  if (!pode.reativar) return proibido("Só o dono ou a gestão reativam um lead do follow-up.");
   const comTarefas = await recusaPorTarefasAbertas();
   if (comTarefas) return comTarefas;
   const r = await reativarLead(admin, ctx, lead, { atorId: eu, motivo: p.motivo ?? "Reativado na tela" });

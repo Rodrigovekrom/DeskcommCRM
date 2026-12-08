@@ -51,10 +51,12 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   try {
     if (visao === "sdr") {
+      // "Vendidos" segue contando o que o SDR passou (dono OU guardião): é crédito do trabalho dele, não acesso ao lead.
       const meus = `owner_user_id.eq.${eu},sdr_user_id.eq.${eu}`;
       const [leadsComigo, chamadas, tarefasDeLigacao, marcados, pedidos, confirmados, vieram, faltaram, vendidos] =
         await Promise.all([
-          contar(leads().eq("status", "open").or(meus)),
+          // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): "leads comigo" são só os de que sou DONO.
+          contar(leads().eq("status", "open").eq("owner_user_id", eu)),
           contar(
             db
               .from("voice_calls")

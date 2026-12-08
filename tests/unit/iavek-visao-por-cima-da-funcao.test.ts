@@ -44,8 +44,29 @@ const ANTES = {
   vendedor: ["/app/meu-dia", "/app/pipeline", "/app/agenda", "/app/meus-numeros"],
   gerente_com_lista: ["/app/meu-dia", "/app/agenda", "/app/radar", "/app/pipeline"],
   gerente_sem_lista: ["/app/meu-dia", "/app/agenda", "/app/radar", "/app/pipeline", "/app/inbox"],
-  sdr: ["/app/meu-dia", "/app/pipeline", "/app/space-do-guardiao", "/app/agenda", "/app/meus-numeros"],
+  // v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o Space do guardião saiu do menu do SDR.
+  sdr: ["/app/meu-dia", "/app/pipeline", "/app/agenda", "/app/meus-numeros"],
 };
+
+/**
+ * ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): a referência da v1.9.60 tinha o Space do guardião, que saiu
+ * do catálogo. Ela é comparada SEM ele (só o item sai; nenhum grupo ou seção ficou vazio); o resto segue byte a byte.
+ */
+const SPACE = "/app/space-do-guardiao";
+type Ref = {
+  sidebar: Array<{ g: string; l: string; i: Array<[string, string]> }>;
+  hubs: Array<{ g: string; s: Array<[string, string[]]> }>;
+};
+function semOSpace(ref: unknown): unknown {
+  const r = ref as Ref;
+  return {
+    sidebar: r.sidebar.map((g) => ({ ...g, i: g.i.filter(([href]) => href !== SPACE) })),
+    hubs: r.hubs.map((h) => ({
+      ...h,
+      s: h.s.map(([secao, itens]) => [secao, itens.filter((href) => href !== SPACE)] as [string, string[]]),
+    })),
+  };
+}
 
 describe("(Lupa 205856, 3) sem a lista PRÓPRIA, o menu é BYTE A BYTE o da v1.9.60", () => {
   // a referência foi GERADA pelo código da v1.9.60 (2c3440e): 4 papéis × (sem função + cada função) × 2 presets
@@ -60,7 +81,7 @@ describe("(Lupa 205856, 3) sem a lista PRÓPRIA, o menu é BYTE A BYTE o da v1.9
             sidebar: sidebarGroups(false, role, s).map((g) => ({ g: g.group.id, l: g.group.label, i: g.items.map((x) => [x.href, x.label]) })),
             hubs: NAV_GROUPS.map((g) => ({ g: g.id, s: hubSections(g.id, false, role, s).map((x) => [x.section, x.items.map((i) => i.href)]) })),
           };
-          expect(JSON.stringify(agora)).toBe(JSON.stringify(referencia[`${role}|${funcao ?? "-"}|${preset}`]));
+          expect(JSON.stringify(agora)).toBe(JSON.stringify(semOSpace(referencia[`${role}|${funcao ?? "-"}|${preset}`])));
           n++;
         }
     expect(n).toBe(Object.keys(referencia).length);

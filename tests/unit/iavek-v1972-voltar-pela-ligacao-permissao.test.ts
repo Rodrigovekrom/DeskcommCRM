@@ -1,6 +1,7 @@
 /**
  * ia.vek v1.9.72: a volta pela ligação ("agendou" no Follow-up) só age com a MESMA permissão do botão
  * "Voltar para 72h": o dono, o guardião ou a gestão (gerente/administrador ativo). Os outros: nada muda.
+ * ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o guardião saiu; só o dono ou a gestão.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -48,11 +49,15 @@ beforeEach(() => {
 });
 
 describe("v1.9.72: a volta pela ligação confere a permissão do botão", () => {
-  it("o dono e o guardião voltam (manterDono)", async () => {
+  it("o dono volta (manterDono)", async () => {
     expect(await voltar(DONO)).toEqual({ ok: true });
-    expect(await voltar(GUARDIAO)).toEqual({ ok: true });
-    expect(espioes.reativarLead).toHaveBeenCalledTimes(2);
+    expect(espioes.reativarLead).toHaveBeenCalledTimes(1);
     expect((espioes.reativarLead.mock.calls[0] as unknown[])[3]).toMatchObject({ atorId: DONO, manterDono: true, motivo: "Ligação: vem sábado" });
+  });
+
+  it("v1.9.75: o guardião (sdr_user_id) que passou o lead NÃO volta: nada muda", async () => {
+    expect(await voltar(GUARDIAO)).toEqual({ ok: false, erro: "sem_permissao" });
+    expect(espioes.reativarLead).not.toHaveBeenCalled();
   });
 
   it("a gestão (gerente ativo) volta", async () => {

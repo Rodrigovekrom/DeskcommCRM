@@ -9,7 +9,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { membrosComPapel } from "@/lib/iavek/avisos-da-proposta";
 import { configDoGuardiaoLeads, lerAvisoDeAjuda, remetenteQueAvisa, type ResultadoDoAviso } from "@/lib/iavek/aviso-de-ajuda";
-import { lerRodizio } from "@/lib/iavek/rodizio";
 import { logger } from "@/lib/logger";
 import { lerRemetenteDeGrupo } from "@/lib/messaging/remetente-de-grupo";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -40,63 +39,26 @@ export const EVENTO_LEAD_COM_DONO = "aviso_de_ajuda_lead_com_dono";
  * Guardiãs de Leads), a que recebeu esse aviso há mais tempo (empate: a ordem da lista). Com a lista vazia ou sem
  * ninguém ativo nela (a decisão não cobre), gerente e admin recebem, para o aviso não se perder. Só o SINO: nada
  * move o lead, que segue com o dono.
+ *
+ * ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'; Maestro 190352): o aviso vai ao GERENTE (função 'gerente',
+ * ativo na empresa), NUNCA ao vendedor. A decisão de 15/11 (CRM-422) dizia 'só ao Guardião, nunca ao vendedor'; o
+ * Guardião deixou de ver o lead que passou, então ela MUDOU para 'só ao gerente', que cuida 100% da redistribuição.
+ * Sem gerente ativo, gerente e admin pelo papel (a gerência), para o aviso não se perder. O rodízio de SDRs sai daqui.
  */
 export async function quemAvisarNoLeadComDono(
   db: SupabaseClient,
   orgId: string,
-  leadId: string,
-  settings: unknown,
-): Promise<{ destinos: string[]; por: "guardiao" | "rodizio" | "gerencia" | "ninguem" }> {
-  const { data: lead } = await db
-    .from("crm_leads")
-    .select("sdr_user_id")
+  _leadId: string,
+  _settings: unknown,
+): Promise<{ destinos: string[]; por: "gerente" | "gerencia" | "ninguem" }> {
+  const { data: gerentes } = await db
+    .from("user_organizations")
+    .select("user_id")
     .eq("organization_id", orgId)
-    .eq("id", leadId)
-    .maybeSingle();
-  const guardiao = (lead as { sdr_user_id?: string | null } | null)?.sdr_user_id ?? null;
-  if (guardiao) {
-    const { data: membro } = await db
-      .from("user_organizations")
-      .select("user_id")
-      .eq("organization_id", orgId)
-      .eq("user_id", guardiao)
-      .is("revoked_at", null)
-      .maybeSingle();
-    if (membro) return { destinos: [guardiao], por: "guardiao" };
-  }
-  const lista = lerRodizio(settings).participantes;
-  if (lista.length > 0) {
-    const { data: ativos } = await db
-      .from("user_organizations")
-      .select("user_id")
-      .eq("organization_id", orgId)
-      .is("revoked_at", null)
-      .in("user_id", lista);
-    const ativosSet = new Set(((ativos ?? []) as Array<{ user_id: string }>).map((a) => a.user_id));
-    const fila = lista.filter((u) => ativosSet.has(u));
-    if (fila.length > 0) {
-      const { data: anteriores } = await db
-        .from("notificacoes")
-        .select("user_id, created_at")
-        .eq("organization_id", orgId)
-        .eq("tipo", "aviso_da_loja")
-        .eq("dados->>evento", EVENTO_LEAD_COM_DONO)
-        .in("user_id", fila)
-        .order("created_at", { ascending: false })
-        .limit(500);
-      const ultimo = new Map<string, string>();
-      for (const n of (anteriores ?? []) as Array<{ user_id: string; created_at: string }>) {
-        if (!ultimo.has(n.user_id)) ultimo.set(n.user_id, n.created_at);
-      }
-      const escolhido = [...fila].sort((a, b) => {
-        const ta = ultimo.get(a) ?? "";
-        const tb = ultimo.get(b) ?? "";
-        if (ta !== tb) return ta < tb ? -1 : 1;
-        return fila.indexOf(a) - fila.indexOf(b);
-      })[0]!;
-      return { destinos: [escolhido], por: "rodizio" };
-    }
-  }
+    .is("revoked_at", null)
+    .eq("interface_settings->>funcao", "gerente");
+  const ids = ((gerentes ?? []) as Array<{ user_id: string }>).map((g) => g.user_id);
+  if (ids.length > 0) return { destinos: ids, por: "gerente" };
   const gerencia = await membrosComPapel(db, orgId, ["manager", "admin"]);
   return { destinos: gerencia, por: gerencia.length > 0 ? "gerencia" : "ninguem" };
 }

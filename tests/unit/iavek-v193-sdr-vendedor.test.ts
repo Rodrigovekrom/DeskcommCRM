@@ -65,10 +65,11 @@ describe("v1.9.3 — Pipeline por função (lados do funil)", () => {
     expect(comLados({ lost_reasons: ["x"] }, { [SDR]: "sdr" })).toEqual({ lost_reasons: ["x"], iavek_lados: { [SDR]: "sdr" } });
   });
 
-  it("a carteira do SDR são os leads de que ele é dono OU guardião; a do vendedor, só dono", () => {
+  // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): a carteira do SDR deixou de incluir o que ele guarda.
+  it("a carteira do SDR e a do vendedor são só os leads de que a pessoa é DONA", () => {
     const b = ler("app/api/v1/pipelines/[id]/board/route.ts");
-    expect(b).toContain("consultaDeLeads.or(`owner_user_id.eq.${user.id},sdr_user_id.eq.${user.id}`)");
-    expect(b).toContain('consultaDeLeads.eq("owner_user_id", user.id)');
+    expect(b).not.toMatch(/sdr_user_id\.eq\./);
+    expect(b).toContain('consultaDeLeads = consultaDeLeads.eq("owner_user_id", user.id);');
     expect(b).toContain("stages: etapasVisiveis,");
   });
 

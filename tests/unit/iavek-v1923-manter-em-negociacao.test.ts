@@ -42,7 +42,9 @@ describe("v1.9.23: a rota", () => {
   it("confere quem pode pela sessão e só depois grava", () => {
     expect(rota).toMatch(/requireSupportWrite/);
     expect(rota.indexOf("createClient()")).toBeLessThan(rota.indexOf("createAdminClient()"));
-    expect(rota).toMatch(/lead\.owner_user_id === eu[\s\S]*lead\.sdr_user_id === eu/);
+    // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o dono ou a gestão; o guardião (sdr_user_id) saiu.
+    expect(rota).toMatch(/const pode = lead\.owner_user_id === eu \|\| authz\.org\.role === "manager" \|\| authz\.org\.role === "admin";/);
+    expect(rota).not.toMatch(/sdr_user_id ===|select\([^)]*sdr_user_id/);
     expect(rota).toMatch(/iavek\.lead_mantido_em_negociacao/);
   });
 });

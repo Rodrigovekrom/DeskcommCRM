@@ -202,7 +202,7 @@ describe("3. Os outros menus não mudam (além do Espaço da IA)", () => {
     expect(DESTINOS_DA_FUNCAO.sdr).toEqual([
       "/app/meu-dia",
       "/app/pipeline",
-      "/app/space-do-guardiao", // v1.9.7
+      // v1.9.7 entrou o Space do guardião; v1.9.75 ('só o responsável vê') ele saiu.
       "/app/agenda",
       "/app/meus-numeros",
     ]);

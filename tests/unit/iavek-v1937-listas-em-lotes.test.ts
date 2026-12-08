@@ -172,15 +172,18 @@ describe("Space do Guardião com ~350 leads: nenhum estouro, a tela não cai", (
     vi.doMock("@/lib/users/nome-do-atendente", () => ({ nomesDosAtendentes: async () => new Map() }));
   });
 
-  it("responde 200, sem .in() acima de 100, com nome e conversa de todos", async () => {
+  // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o guardião não vê mais o que passou; a rota responde a
+  // lista VAZIA sem ler o banco, então não há .in() nenhum e a tela antiga, se aberta, não cai.
+  it("v1.9.75: responde 200 com a lista vazia, sem ler o banco (nenhum .in())", async () => {
     const { GET } = await import("@/app/api/v1/iavek/space-do-guardiao/route");
     const res = await GET();
     expect(sonda.estouros).toEqual([]);
+    expect(sonda.maiorIn).toBe(0);
     expect(res.status).toBe(200);
-    const corpo = (await res.json()) as { data: unknown };
-    const texto = JSON.stringify(corpo.data);
-    expect(texto).toContain("Cliente 349");
-    expect(texto).toContain(uuid("v", 349));
+    const corpo = (await res.json()) as { data: { linhas: unknown[]; vendedores: unknown[] } };
+    expect(corpo.data.linhas).toEqual([]);
+    expect(corpo.data.vendedores).toEqual([]);
+    expect(JSON.stringify(corpo.data)).not.toContain("Cliente 349");
   });
 });
 

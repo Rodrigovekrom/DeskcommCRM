@@ -3,8 +3,9 @@
  *
  * Os contadores fixos no topo do Pipeline e os leads que têm tarefa aberta
  * (para o aviso "sem tarefa" no cartão). O recorte é o MESMO do quadro:
- *  - guardião e Suporte IA: os leads de que é dono OU guardião, nas etapas do
- *    lado dele no funil de entrada e em todo o funil de follow-up;
+ *  - guardião e Suporte IA: os leads de que é DONO, nas etapas do lado dele no
+ *    funil de entrada e em todo o funil de follow-up (ia.vek v1.9.75, Rodrigo
+ *    08/12, 'só o responsável vê': o lead que ele passou adiante sai da conta);
  *  - vendedor: os leads de que é dono, nas etapas do lado dele;
  *  - gerente, apoio e quem não tem função (o admin): a loja inteira.
  * Os dois funis (entrada e follow-up) entram sempre: os contadores são fixos e
@@ -83,12 +84,9 @@ export async function GET(req: Request): Promise<Response> {
       .eq("organization_id", orgId)
       .eq("status", "open")
       .in("pipeline_id", idsDosFunis);
-    const recortada =
-      recorte.tipo === "carteira"
-        ? recorte.lado === "sdr"
-          ? consulta.or(`owner_user_id.eq.${eu},sdr_user_id.eq.${eu}`)
-          : consulta.eq("owner_user_id", eu)
-        : consulta;
+    // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): a carteira, do SDR ou do vendedor,
+    // é só a de DONO; o guardião (sdr_user_id) não conta mais o lead que passou.
+    const recortada = recorte.tipo === "carteira" ? consulta.eq("owner_user_id", eu) : consulta;
     return recortada.order("id").range(de, ate);
   };
   const [{ data: linhas, error: erroLeads }, { data: funilDeEntrada }] = await Promise.all([

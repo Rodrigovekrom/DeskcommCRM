@@ -10,6 +10,9 @@
  * `compra_futura_tarefa_em` é gravada ANTES da tarefa, numa escrita CONDICIONAL (só se ainda estava nula):
  * se duas cópias chegarem juntas, só uma cria. Se a tarefa falhar, a marca é desfeita e a próxima rodada tenta.
  * O lead NÃO muda de status: segue em Compra futura até o vendedor o reabrir (condição 2 do Maestro).
+ *
+ * ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): a reserva, quando o vendedor saiu, é o DONO atual do lead
+ * (crm_leads.owner_user_id, se ainda for membro ativo), não mais o guardião, que deixou de ver o lead que passou.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -47,13 +50,13 @@ interface LeadFuturo {
   title: string;
   compra_futura_mes: string;
   compra_futura_vendedor_id: string | null;
-  sdr_user_id: string | null;
+  owner_user_id: string | null;
 }
 
 export interface ResumoDaCompraFutura {
   tarefas: number;
   paraOVendedor: number;
-  paraOGuardiao: number;
+  paraODono: number;
   semDono: number;
   falhas: number;
 }
@@ -63,10 +66,10 @@ export async function rodarCompraFutura(
   orgId: string,
   agora: Date = new Date(),
 ): Promise<ResumoDaCompraFutura> {
-  const r: ResumoDaCompraFutura = { tarefas: 0, paraOVendedor: 0, paraOGuardiao: 0, semDono: 0, falhas: 0 };
+  const r: ResumoDaCompraFutura = { tarefas: 0, paraOVendedor: 0, paraODono: 0, semDono: 0, falhas: 0 };
   const { data: leads, error } = await admin
     .from("crm_leads")
-    .select("id, title, compra_futura_mes, compra_futura_vendedor_id, sdr_user_id")
+    .select("id, title, compra_futura_mes, compra_futura_vendedor_id, owner_user_id")
     .eq("organization_id", orgId)
     .eq("status", "future")
     .is("compra_futura_tarefa_em", null)
@@ -97,8 +100,8 @@ export async function rodarCompraFutura(
     if (!marcado) continue;
 
     const vendedor = l.compra_futura_vendedor_id && ativos.has(l.compra_futura_vendedor_id) ? l.compra_futura_vendedor_id : null;
-    const guardiao = !vendedor && l.sdr_user_id && ativos.has(l.sdr_user_id) ? l.sdr_user_id : null;
-    const quem = vendedor ?? guardiao;
+    const dono = !vendedor && l.owner_user_id && ativos.has(l.owner_user_id) ? l.owner_user_id : null;
+    const quem = vendedor ?? dono;
     // "MM/AAAA": sem idioma fixo (a tarefa é lida por quem for, no idioma de cada um)
     const mes = `${l.compra_futura_mes.slice(5, 7)}/${l.compra_futura_mes.slice(0, 4)}`;
     const tarefa = await criarTarefaInterna(admin, {
@@ -106,7 +109,7 @@ export async function rodarCompraFutura(
       titulo: `📅 Compra futura (${mes}): ligar para {{contact.name}}`,
       descricao: `O cliente disse que compraria em ${mes}. Ligue, veja se o momento chegou e, se sim, traga o lead de volta para uma etapa aberta.`,
       venceEmDias: 0,
-      // sem vendedor nem guardião ativos: SEM dono (nunca cair no dono antigo, que pode ter saído)
+      // sem vendedor nem dono ativos: SEM dono (nunca cair no dono antigo, que pode ter saído)
       atribuirA: quem ? { usuario_id: quem } : "ninguem",
       prioridade: "high",
       leadId: l.id,
@@ -125,7 +128,7 @@ export async function rodarCompraFutura(
     }
     r.tarefas++;
     if (vendedor) r.paraOVendedor++;
-    else if (guardiao) r.paraOGuardiao++;
+    else if (dono) r.paraODono++;
     else r.semDono++;
   }
   return r;

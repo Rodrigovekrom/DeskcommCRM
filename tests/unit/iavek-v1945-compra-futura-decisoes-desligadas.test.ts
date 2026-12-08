@@ -4,6 +4,7 @@
  *   (b) aviso_de_preco: o preço do carro que muda vale também para o future (fn_iavek_preco_do_carro_mudou);
  *   (c) avisar_guardiao: o guardião é avisado quando o lead vai para Compra futura (a rota de mover).
  * O comportamento de (a) e (b) foi provado no banco de TESTE (transação desfeita); aqui, o (c) e as travas.
+ * ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o (c) avisa o DONO do lead, não mais o guardião.
  */
 import { readFileSync } from "node:fs";
 
@@ -17,25 +18,25 @@ import { avisarGuardiaoDaCompraFutura, avisarGuardiaoLigado } from "@/lib/iavek/
 
 const orgCom = (settings: unknown) =>
   ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { settings }, error: null }) }) }) }) }) as never;
-const base = { orgId: "org", leadId: "l1", titulo: "Lead do Corolla", guardiaoId: "guardiao", quemMoveu: "vendedor", mes: "2027-05-01" };
+const base = { orgId: "org", leadId: "l1", titulo: "Lead do Corolla", donoId: "dono", quemMoveu: "gerente", mes: "2027-05-01" };
 const LIGADO = { iavek: { compra_futura: { avisar_guardiao: true } } };
 
 beforeEach(() => push.mockClear());
 
 describe("v1.9.45 (CRM-294): as 3 decisões, prontas e desligadas", () => {
-  it("⭐ (c) DESLIGADA (o padrão): o guardião NÃO é avisado", async () => {
+  it("⭐ (c) DESLIGADA (o padrão): o dono NÃO é avisado", async () => {
     expect(await avisarGuardiaoDaCompraFutura(orgCom({}), base)).toBe("desligado");
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("⭐ (c) LIGADA: o guardião é avisado por push, com o mês", async () => {
+  it("⭐ (c) LIGADA: o DONO é avisado por push, com o mês", async () => {
     expect(await avisarGuardiaoDaCompraFutura(orgCom(LIGADO), base)).toBe("avisou");
-    expect(push).toHaveBeenCalledWith("org", "guardiao", expect.objectContaining({ title: "Lead em Compra futura", body: expect.stringContaining("05/2027") }));
+    expect(push).toHaveBeenCalledWith("org", "dono", expect.objectContaining({ title: "Lead em Compra futura", body: expect.stringContaining("05/2027") }));
   });
 
-  it("(c) quem moveu FOI o guardião, ou não há guardião: nada de push", async () => {
-    expect(await avisarGuardiaoDaCompraFutura(orgCom(LIGADO), { ...base, quemMoveu: "guardiao" })).toBe("foi_o_guardiao");
-    expect(await avisarGuardiaoDaCompraFutura(orgCom(LIGADO), { ...base, guardiaoId: null })).toBe("sem_guardiao");
+  it("(c) quem moveu FOI o dono, ou não há dono: nada de push", async () => {
+    expect(await avisarGuardiaoDaCompraFutura(orgCom(LIGADO), { ...base, quemMoveu: "dono" })).toBe("foi_o_dono");
+    expect(await avisarGuardiaoDaCompraFutura(orgCom(LIGADO), { ...base, donoId: null })).toBe("sem_dono");
     expect(push).not.toHaveBeenCalled();
   });
 
@@ -58,5 +59,12 @@ describe("v1.9.45 (CRM-294): as 3 decisões, prontas e desligadas", () => {
   it("(c) a rota de mover chama o aviso SÓ ao entrar numa etapa de Compra futura", () => {
     const rota = readFileSync("app/api/v1/leads/[id]/move/route.ts", "utf8");
     expect(rota).toMatch(/is_compra_futura && lead\.stage_id !== input\.stage_id\) \{\s*void avisarGuardiaoDaCompraFutura/);
+  });
+
+  it("v1.9.75: a rota de mover passa o DONO (owner_user_id), nunca o guardião (sdr_user_id)", () => {
+    const rota = readFileSync("app/api/v1/leads/[id]/move/route.ts", "utf8");
+    const chamada = rota.slice(rota.indexOf("void avisarGuardiaoDaCompraFutura"), rota.indexOf("void avisarGuardiaoDaCompraFutura") + 500);
+    expect(chamada).toMatch(/donoId: \(lead as \{ owner_user_id\?: string \| null \}\)\.owner_user_id \?\? null/);
+    expect(chamada).not.toContain("sdr_user_id");
   });
 });

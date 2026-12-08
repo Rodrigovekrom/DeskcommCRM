@@ -77,10 +77,10 @@ describe("v1.9.4 — quem troca o vendedor", () => {
     expect(r).toContain('tipo: "lead_retirado",');
     expect(r).toContain("contato_nome: await nomeDoCliente(admin, orgId, lead.contact_id, t)");
     // v1.9.59.2 (CRM-438 e): a recusa é uma só, antes e depois das 72h; o motivo segue obrigatório no pedido.
-    expect(r).toContain('return proibido("Só o guardião do lead (ou a gerência) troca o vendedor.");');
+    // v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o guardião não troca mais; só a gerência.
+    expect(r).toContain('return proibido("Só a gerência troca o vendedor.");');
     expect(r).not.toContain("Depois das 72h, só o gerente ou o administrador troca o vendedor.");
     expect(ler("lib/iavek/passagem.ts")).toMatch(/tipo: z\.literal\("trocar_vendedor"\),[\s\S]{0,120}motivo: texto\(3, 300\),/);
-    expect(ler("app/api/v1/iavek/space-do-guardiao/route.ts")).toContain('pode_trocar: estado !== "followup" && Boolean(vendedorId),');
   });
 });
 

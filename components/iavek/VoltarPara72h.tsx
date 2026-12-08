@@ -5,7 +5,8 @@
  * O lead do FOLLOW-UP volta para o funil de 72h: o MESMO cartão (a regra de um cartão por cliente, v1.9.71, segue
  * valendo: nada nasce), na etapa de entrada do funil, com 72 h novas. O dono, o guardião e a conversa FICAM com quem já
  * atende. A volta fica na linha do tempo do lead. Quem pode é o servidor que diz (`pode.voltar_72h` do GET da
- * passagem: guardião, dono ou gestão, lead aberto no Follow-up, só na loja).
+ * passagem: dono ou gestão, lead aberto no Follow-up, só na loja; ia.vek v1.9.75, Rodrigo 08/12, 'só o responsável vê':
+ * o guardião saiu).
  *
  * Aparece no painel do lead (o dossiê do quadro) e no cartão "Passagem" do painel da conversa.
  */

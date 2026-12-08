@@ -2,7 +2,8 @@
  * POST /api/v1/iavek/esteira/manter — ia.vek v1.9.23. Corpo: `{ lead_id }`.
  *
  * "Manter em negociação" (Rodrigo, 05/11): segura o lead nas 72h por mais 72h corridas a
- * partir de agora, e pode ser renovado. Quem pode: o dono do lead, o guardião, gerente e admin.
+ * partir de agora, e pode ser renovado. Quem pode: o dono do lead, gerente e admin.
+ * ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o guardião (sdr_user_id) não mantém mais o lead que passou.
  * Só vale para lead aberto no funil de entrada, fora das colunas de compromisso (onde há relógio).
  */
 import { randomUUID } from "node:crypto";
@@ -39,19 +40,15 @@ export async function POST(req: NextRequest): Promise<Response> {
   const supabase = await createClient();
   const { data: lead, error } = await supabase
     .from("crm_leads")
-    .select("id, status, pipeline_id, stage_id, created_at, source_metadata, owner_user_id, sdr_user_id")
+    .select("id, status, pipeline_id, stage_id, created_at, source_metadata, owner_user_id")
     .eq("organization_id", orgId)
     .eq("id", corpo.data.lead_id)
     .maybeSingle();
   if (error) return fail("internal_error", error.message, 500, { requestId });
   if (!lead) return fail("not_found", t("Lead não encontrado."), 404, { requestId });
 
-  const pode =
-    lead.owner_user_id === eu ||
-    lead.sdr_user_id === eu ||
-    authz.org.role === "manager" ||
-    authz.org.role === "admin";
-  if (!pode) return fail("forbidden", t("Só o dono do lead, o guardião, o gerente ou o admin podem manter ativo."), 403, { requestId });
+  const pode = lead.owner_user_id === eu || authz.org.role === "manager" || authz.org.role === "admin";
+  if (!pode) return fail("forbidden", t("Só o dono do lead, o gerente ou o admin podem manter ativo."), 403, { requestId });
 
   const admin = createAdminClient();
   const { data: org, error: eOrg } = await admin.from("organizations").select("settings").eq("id", orgId).maybeSingle();

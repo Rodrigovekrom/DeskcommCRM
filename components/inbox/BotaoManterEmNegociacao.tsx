@@ -10,7 +10,7 @@ import { showApiError } from "@/components/feedback/ApiErrorToast";
 
 /**
  * ia.vek v1.9.23: "Manter em negociação" — segura o lead nas 72h por mais 72h, renovável.
- * Aparece só onde há relógio e para quem pode (dono, guardião, gerente, admin).
+ * Aparece só onde há relógio e para quem pode (dono, gerente, admin; o guardião saiu na v1.9.75, 'só o responsável vê').
  */
 export function BotaoManterEmNegociacao({ contactId }: { contactId: string | null | undefined }) {
   const t = useT();

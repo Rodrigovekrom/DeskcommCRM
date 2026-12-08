@@ -40,10 +40,10 @@ describe("v1.9.9-seg — a visibilidade conhece a função do membro", () => {
     }
   });
 
-  it("o SELECT de leads é por consulta (conjunto), com o guardião vendo o que passou", () => {
+  it("o SELECT de leads é por consulta (conjunto); desde a v1.9.75 (0659) o guardião NÃO vê mais o que passou", () => {
     const p = policy("crm_leads_select");
     expect(p).toContain("fn_iavek_visao_de_conversas()");
-    expect(p).toMatch(/sdr_user_id = \(select auth\.uid\(\)\)/);
+    expect(p).not.toMatch(/sdr_user_id = \(select auth\.uid\(\)\)/);
     expect(p).not.toContain("fn_can_view_lead(");
   });
 
@@ -81,10 +81,11 @@ describe("v1.9.9-seg — as travas", () => {
 
 
 describe("v1.9.9-seg (parte 2) — as rotas que usam a chave de serviço", () => {
-  it("B2: o SDR passa o lead sem dono, o dele e o que guarda; o de um colega, não", () => {
+  it("B2: o SDR passa o lead sem dono e o dele; o de um colega (e, desde a v1.9.75, o que guarda), não", () => {
     expect(podePassarOLead({ owner_user_id: null, sdr_user_id: null }, "eu")).toBe(true);
     expect(podePassarOLead({ owner_user_id: "eu", sdr_user_id: null }, "eu")).toBe(true);
-    expect(podePassarOLead({ owner_user_id: "vendedor", sdr_user_id: "eu" }, "eu")).toBe(true);
+    // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o que ele GUARDA, já com outro dono, não conta mais.
+    expect(podePassarOLead({ owner_user_id: "vendedor", sdr_user_id: "eu" }, "eu")).toBe(false);
     expect(podePassarOLead({ owner_user_id: "colega", sdr_user_id: null }, "eu")).toBe(false);
     expect(podePassarOLead({ owner_user_id: "colega", sdr_user_id: "outro" }, "eu")).toBe(false);
     const rota = readFileSync("app/api/v1/iavek/pedidos-de-agendamento/route.ts", "utf8");

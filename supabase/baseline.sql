@@ -5657,11 +5657,8 @@ create policy "conversations_select" on public.conversations for select using (
       and organization_id in (select v.org_id from public.fn_iavek_visao_de_conversas() v(org_id, ve_tudo, ve_sem_dono) where v.ve_sem_dono)
       -- 0641: a conversa sem dono do contato escondido da SDR
       and (contact_id is null or (organization_id, contact_id) not in (select h.org_id, h.contato_id from public.fn_iavek_contatos_escondidos_da_sdr() h)))
-  or ((organization_id, contact_id) in (select g.org_id, g.contato_id from public.fn_iavek_contatos_que_guardo() g(org_id, contato_id))
-      -- 0641 (Maestro 222635): a GUARDIÃ que é SDR também não vê a conversa do contato escondido dela (os passados antes da 52.3)
-      and (organization_id, contact_id) not in (select h.org_id, h.contato_id from public.fn_iavek_contatos_escondidos_da_sdr() h))
-  -- 0635: o contato dos leads abertos do Follow-up
-  or ((organization_id, contact_id) in (select c.org_id, c.contato_id from public.fn_iavek_contatos_do_followup() c))
+  -- 0659 ("só o responsável vê"): saem o ramo do guardião (fn_iavek_contatos_que_guardo) e o do Follow-up inteiro
+  -- (fn_iavek_contatos_do_followup).
 );
 
 
@@ -5893,10 +5890,7 @@ create policy "crm_leads_select" on public.crm_leads
         -- 0599: o guardião com data de corte vê só os sem dono criados a partir dela.
         and created_at >= coalesce(((select public.fn_iavek_corte_sem_dono()) ->> organization_id::text)::timestamptz,
                                    '-infinity'::timestamptz))
-    or (sdr_user_id = (select auth.uid())
-        and organization_id in (select public.fn_user_org_ids()))
-    -- 0635: o funil Follow-up inteiro, para o SDR de Follow-up
-    or ((organization_id, pipeline_id) in (select f.org_id, f.pipeline_id from public.fn_iavek_followups_que_cuido() f))
+    -- 0659 ("só o responsável vê"): saem o ramo do guardião (sdr_user_id) e o do funil Follow-up inteiro.
   );
 
 create policy "crm_leads_insert" on public.crm_leads
@@ -5913,10 +5907,8 @@ create policy "crm_leads_update" on public.crm_leads
     or ((organization_id in (select public.fn_user_org_ids()))
         and public.fn_role_at_least(organization_id, 'agent')
         and (public.fn_role_at_least(organization_id, 'manager')
-             or public.fn_can_view_lead(organization_id, owner_user_id)
-             or sdr_user_id = auth.uid()))
-    -- 0635: o funil Follow-up inteiro, para o SDR de Follow-up
-    or ((organization_id, pipeline_id) in (select f.org_id, f.pipeline_id from public.fn_iavek_followups_que_cuido() f))
+             or public.fn_can_view_lead(organization_id, owner_user_id)))
+    -- 0659: no USING saem o guardião e o Follow-up inteiro; o WITH CHECK fica (é ele que deixa a SDR passar o lead).
   ) with check (
     public.fn_is_platform_admin_full()
     or ((organization_id in (select public.fn_user_org_ids()))
@@ -48098,8 +48090,7 @@ create policy crm_tasks_select on public.crm_tasks
         and (assigned_to = (select auth.uid())
              or created_by = (select auth.uid())
              or lead_id in (select public.fn_iavek_leads_das_minhas_tarefas())))
-    -- 0635 (Lupa 021031): as tarefas (as ligações L3-L7) dos leads do Follow-up, para o SDR de Follow-up
-    or lead_id in (select l.id from public.crm_leads l where (l.organization_id, l.pipeline_id) in (select f.org_id, f.pipeline_id from public.fn_iavek_followups_que_cuido() f))
+    -- 0659: sai o ramo do Follow-up inteiro.
   );
 
 drop policy if exists crm_tasks_update on public.crm_tasks;
@@ -51548,6 +51539,193 @@ revoke all on public.iavek_marcos from public, anon, authenticated;
 grant select, insert, update, delete on public.iavek_marcos to service_role;
 
 insert into public.iavek_marcos (chave, em) values ('novo_para_voce_desde', now()) on conflict (chave) do nothing;
+
+notify pgrst, 'reload schema';
+
+-- ---- ia.vek: só o responsável vê; o guardião sai da visão e dos avisos (migration 0659, v1.9.75) ----
+-- Ver o cabeçalho de supabase/migrations/20261208190000_0659_iavek_so_o_responsavel_ve.sql.
+-- (0659) as 4 políticas (crm_leads_select/update, conversations_select, crm_tasks_select) ficam NO LUGAR delas, mais acima.
+
+
+
+
+create or replace function public.fn_iavek_leads_das_minhas_tarefas()
+returns setof uuid
+language sql
+stable security definer
+set search_path = public
+as $$
+  select l.id
+    from public.fn_user_org_ids() as x(org)
+    join public.crm_leads l on l.organization_id = x.org
+   where public.fn_user_role_in_org(x.org) = 'agent'
+     and (l.owner_user_id = auth.uid()
+          or (l.owner_user_id is null and public.fn_iavek_funcao_na_org(x.org) = 'suporte'));
+$$;
+revoke execute on function public.fn_iavek_leads_das_minhas_tarefas() from public, anon;
+grant execute on function public.fn_iavek_leads_das_minhas_tarefas() to authenticated, service_role;
+
+create or replace function public.fn_iavek_responsavel_no_alcance()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if auth.uid() is null or new.assigned_to_user_id is not distinct from old.assigned_to_user_id then
+    return new;
+  end if;
+  if coalesce(current_setting('iavek.conversa_segue_o_cartao', true), '') = 'on' and pg_trigger_depth() > 1 then
+    return new;
+  end if;
+  if public.fn_is_platform_admin()
+     or exists (select 1 from public.fn_iavek_visao_de_conversas() v
+                 where v.org_id = old.organization_id
+                   and (v.ve_tudo
+                        or old.assigned_to_user_id = auth.uid()
+                        or (old.assigned_to_user_id is null and v.ve_sem_dono))) then
+    return new;
+  end if;
+  raise exception 'conversa_fora_do_alcance' using errcode = 'PT404';
+end;
+$$;
+revoke execute on function public.fn_iavek_responsavel_no_alcance() from public, anon, authenticated;
+
+create or replace function public.fn_iavek_notifica_mudanca_do_lead()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_ator uuid := auth.uid();
+  v_passagem boolean;
+begin
+  if coalesce(current_setting('iavek.mudanca_administrativa', true), '') = 'sim' then
+    return null;
+  end if;
+  v_passagem := coalesce(new.status = 'lost' and new.lost_reason = 'moved_to_another_pipeline', false);
+  if new.owner_user_id is not null
+     and new.owner_user_id is distinct from old.owner_user_id
+     and new.owner_user_id is distinct from v_ator
+     and not v_passagem
+  then
+    insert into public.notificacoes (organization_id, user_id, tipo, lead_id, ator_user_id)
+    values (new.organization_id, new.owner_user_id, 'lead_passado', new.id, v_ator);
+  end if;
+
+  return null;
+end;
+$$;
+revoke execute on function public.fn_iavek_notifica_mudanca_do_lead() from public, anon, authenticated;
+
+create or replace function public.fn_iavek_notifica_tarefa_vencida()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_task record;
+  v_status_do_lead text;
+begin
+  select t.id, t.organization_id, t.assigned_to, t.lead_id, t.status, t.source_kind
+    into v_task
+    from public.crm_tasks t
+   where t.id = new.entity_id
+     and t.organization_id = new.organization_id;
+  if not found then
+    return null;
+  end if;
+
+  if v_task.status not in ('pending', 'in_progress') then
+    return null;
+  end if;
+
+  if v_task.lead_id is not null then
+    select l.status into v_status_do_lead
+      from public.crm_leads l
+     where l.id = v_task.lead_id and l.organization_id = v_task.organization_id;
+    if v_status_do_lead is distinct from 'open'
+       and not (v_status_do_lead = 'future' and v_task.source_kind = 'ligacao:compra_futura') then
+      return null;
+    end if;
+  end if;
+
+  if v_task.assigned_to is not null then
+    insert into public.notificacoes (organization_id, user_id, tipo, lead_id, task_id)
+    values (v_task.organization_id, v_task.assigned_to, 'tarefa_vencida', v_task.lead_id, v_task.id);
+  end if;
+
+  return null;
+end;
+$$;
+revoke execute on function public.fn_iavek_notifica_tarefa_vencida() from public, anon, authenticated;
+
+create or replace function public.fn_iavek_trocar_dono_do_lead(
+  p_org uuid,
+  p_lead uuid,
+  p_dono_anterior uuid,
+  p_dono uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_eu uuid := auth.uid();
+  v_lead record;
+  v_gestao boolean;
+begin
+  if v_eu is null then
+    raise exception 'trocar_dono: só uma pessoa da loja troca o dono por aqui' using errcode = '42501';
+  end if;
+  if p_dono is null then
+    raise exception 'trocar_dono: o dono novo é obrigatório' using errcode = '22023';
+  end if;
+  if not public.fn_role_at_least(p_org, 'agent') then
+    raise exception 'trocar_dono: sem acesso a esta loja' using errcode = '42501';
+  end if;
+  if not exists (select 1 from public.user_organizations uo
+                  where uo.organization_id = p_org and uo.user_id = p_dono and uo.revoked_at is null
+                    and uo.role in ('agent', 'manager', 'admin')) then
+    raise exception 'trocar_dono: o dono novo não é membro ativo desta loja' using errcode = '42501';
+  end if;
+  select l.id, l.status, l.owner_user_id into v_lead
+    from public.crm_leads l
+   where l.organization_id = p_org and l.id = p_lead
+   for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'motivo', 'lead_nao_encontrado');
+  end if;
+  if v_lead.owner_user_id is distinct from p_dono_anterior then
+    return jsonb_build_object('ok', false, 'motivo', 'dono_mudou');
+  end if;
+  if v_lead.owner_user_id is not distinct from p_dono then
+    return jsonb_build_object('ok', true, 'motivo', 'ja_era_dele');
+  end if;
+  v_gestao := public.fn_is_platform_admin_full() or public.fn_role_at_least(p_org, 'manager');
+  if not v_gestao then
+    if p_dono = v_eu then
+      raise exception 'trocar_dono: só a gerência atribui a si um lead de outra pessoa' using errcode = '42501';
+    end if;
+    if v_lead.status is distinct from 'open' then
+      raise exception 'trocar_dono: lead fechado só a gerência troca o dono' using errcode = '42501';
+    end if;
+    if v_lead.owner_user_id is distinct from v_eu
+       or coalesce(public.fn_iavek_funcao_do_membro(p_org, v_eu), '') not in ('sdr', 'sdr_followup') then
+      raise exception 'trocar_dono: só o SDR dono do lead, o gerente e o admin trocam o responsável' using errcode = '42501';
+    end if;
+  end if;
+  update public.crm_leads
+     set owner_user_id = p_dono, owner_kind = 'user', owner_agent_id = null, assigned_at = now()
+   where organization_id = p_org and id = p_lead;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+revoke execute on function public.fn_iavek_trocar_dono_do_lead(uuid, uuid, uuid, uuid) from public, anon;
+grant execute on function public.fn_iavek_trocar_dono_do_lead(uuid, uuid, uuid, uuid) to authenticated, service_role;
 
 notify pgrst, 'reload schema';
 

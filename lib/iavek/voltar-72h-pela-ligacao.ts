@@ -8,6 +8,7 @@
  * service_role, e a trava "vendedor fora da coluna da IA" vale para escrita de pessoa). Então, como na rota da passagem,
  * o servidor só age DEPOIS de conferir a MESMA permissão do botão: quem registrou é o dono, o guardião ou a gestão
  * (gerente ou administrador) do lead. Sem ela, nada muda: o lead fica onde está (no Follow-up, nunca em "Reengajou").
+ * ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o guardião (sdr_user_id) saiu; só o dono ou a gestão.
  */
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { roleAtLeast } from "@/lib/auth/types";
@@ -29,7 +30,7 @@ export async function voltarPara72hPelaLigacao(
     .maybeSingle();
   const v = vinculo as { role?: string | null; revoked_at?: string | null } | null;
   const gestao = Boolean(v && !v.revoked_at && roleAtLeast(v.role, "manager"));
-  const podeVoltar = lead.owner_user_id === args.userId || lead.sdr_user_id === args.userId || gestao;
+  const podeVoltar = lead.owner_user_id === args.userId || gestao;
   if (!podeVoltar) return { ok: false, erro: "sem_permissao" };
   const r = await reativarLead(admin, ctx, lead, { atorId: args.userId, motivo: args.motivo.slice(0, 300), manterDono: true });
   return r.ok ? { ok: true } : { ok: false, erro: r.erro };

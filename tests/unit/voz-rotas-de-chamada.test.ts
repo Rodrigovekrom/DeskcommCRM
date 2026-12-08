@@ -748,16 +748,18 @@ describe("ia.vek v1.7.6: só se liga para lead ou cliente seu", () => {
     expect(inseridas).toEqual([]);
   });
 
-  it("a pergunta filtra organização, contato e dono OU SDR — sou eu nos dois", async () => {
+  // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o guardião (sdr_user_id) não conta mais; só o dono.
+  it("a pergunta filtra organização, contato e o DONO — sou eu (o guardião não conta mais)", async () => {
     await discar();
     const doLead = filtrosLidos.filter((f) => f.tabela === "crm_leads");
     expect(doLead).toEqual(
       expect.arrayContaining([
         { tabela: "crm_leads", coluna: "organization_id", valor: ORG },
         { tabela: "crm_leads", coluna: "contact_id", valor: CONTATO },
-        { tabela: "crm_leads", coluna: "or", valor: `owner_user_id.eq.${EU},sdr_user_id.eq.${EU}` },
+        { tabela: "crm_leads", coluna: "owner_user_id", valor: EU },
       ]),
     );
+    expect(doLead.some((f) => f.coluna === "or")).toBe(false);
   });
 
   it("vendedor com a conversa do contato atribuída a ele liga", async () => {

@@ -534,8 +534,10 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // ler o funil inteiro para ler só a carteira de quem pede.
   const soMinhaCarteira = req.nextUrl.searchParams.get("escopo") === "carteira";
   // ia.vek v1.9.3: na carteira, o LADO de quem pede (SDR ou vendedor) recorta
-  // as etapas e, para o SDR, a carteira são os leads de que ele é dono OU
-  // guardião. A função vem do vínculo desta organização.
+  // as etapas. A função vem do vínculo desta organização.
+  // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): a carteira do SDR
+  // é só a de DONO, como a do vendedor. O guardião (sdr_user_id) não vê mais o
+  // lead que passou; a coluna fica só como rastro.
   const lado = soMinhaCarteira
     ? await ladoDeQuemPede(supabase, pipelineId, user.id, req.nextUrl.searchParams.get("ver_como"))
     : null;
@@ -548,10 +550,8 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       .eq("pipeline_id", pipelineId)
       .neq("status", "archived");
     if (soMinhaCarteira) {
-      consultaDeLeads =
-        lado === "sdr"
-          ? consultaDeLeads.or(`owner_user_id.eq.${user.id},sdr_user_id.eq.${user.id}`)
-          : consultaDeLeads.eq("owner_user_id", user.id);
+      // `lado` continua recortando as etapas mais abaixo; o filtro de dono é o mesmo para os dois.
+      consultaDeLeads = consultaDeLeads.eq("owner_user_id", user.id);
     }
     return consultaDeLeads.order("position_in_stage").order("id").range(de, ate);
   };

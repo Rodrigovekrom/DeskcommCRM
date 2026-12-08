@@ -86,11 +86,11 @@ describe("v1.9.6 — nomes e menus do guardião e do Suporte IA", () => {
       .filter((g) => g.group.id.startsWith("iavek-"))
       .flatMap((g) => g.items.map((i) => `${i.label} ${i.href}`));
 
-  it("guardião: Meu dia · Meus leads · (v1.9.7) Space do guardião · Agenda · Meus dados", () => {
+  // v1.9.7 entrou o Space do guardião; v1.9.75 (Rodrigo 08/12, 'só o responsável vê') ele saiu.
+  it("guardião: Meu dia · Meus leads · Agenda · Meus dados", () => {
     expect(menu("sdr")).toEqual([
       "Meu dia /app/meu-dia",
       "Meus leads /app/pipeline",
-      "Space do guardião /app/space-do-guardiao",
       "Agenda /app/agenda",
       "Meus dados /app/meus-numeros",
     ]);

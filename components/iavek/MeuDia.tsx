@@ -64,9 +64,11 @@ interface DadosDoDia {
       etapa: string | null;
       contato_nome: string | null;
       conversation_id?: string | null;
+      // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): a rota só devolve os leads de que sou DONO;
+      // "guardiao" e os campos do dono não chegam mais preenchidos e a tela não os mostra.
       papel: "dono" | "guardiao";
-      dono_nome: string | null;
-      proximo_passo_do_dono: { title: string; due_date: string | null } | null;
+      dono_nome?: string | null;
+      proximo_passo_do_dono?: { title: string; due_date: string | null } | null;
     }>;
     ligacoes: Tarefa[];
     proximos_passos: Tarefa[];
@@ -417,46 +419,19 @@ function DiaPessoal({
             <Vazio>{t("Nenhum lead com você agora.")}</Vazio>
           ) : (
             <ul className="divide-y divide-border" data-testid="meus-leads">
-              {d.leads.map((l) => {
-                const passo = l.proximo_passo_do_dono;
-                const atrasado = passo?.due_date
-                  ? new Date(passo.due_date).getTime() < agora
-                  : false;
-                const guardiao =
-                  l.papel === "guardiao"
-                    ? [
-                        t("Com {who}").replace("{who}", l.dono_nome ?? t("outra pessoa")),
-                        passo
-                          ? `${t("Próximo passo")}: ${passo.title}${passo.due_date ? ` · ${quando(passo.due_date, agora, t)}` : ""}`
-                          : t("Sem próximo passo marcado"),
-                      ].join(" · ")
-                    : null;
-                return (
-                  <Linha
-                    key={l.id}
-                    href={linkDaConversa(l.conversation_id)}
-                    principal={l.contato_nome ?? l.title}
-                    secundario={guardiao ?? [l.title, l.etapa].filter(Boolean).join(" · ")}
-                    direita={
-                      l.papel === "guardiao" ? (
-                        <span
-                          className={cn(
-                            "shrink-0 rounded-full border px-2 py-0.5 text-[11px]",
-                            !passo || atrasado
-                              ? "border-warning-fg/30 bg-warning-bg text-warning-fg"
-                              : "border-border text-text-muted",
-                          )}
-                          data-testid="selo-guardiao"
-                        >
-                          {t("Você é o guardião")}
-                        </span>
-                      ) : l.etapa ? (
-                        <span className="shrink-0 text-xs text-muted-foreground">{l.etapa}</span>
-                      ) : null
-                    }
-                  />
-                );
-              })}
+              {d.leads.map((l) => (
+                <Linha
+                  key={l.id}
+                  href={linkDaConversa(l.conversation_id)}
+                  principal={l.contato_nome ?? l.title}
+                  secundario={[l.title, l.etapa].filter(Boolean).join(" · ")}
+                  direita={
+                    l.etapa ? (
+                      <span className="shrink-0 text-xs text-muted-foreground">{l.etapa}</span>
+                    ) : null
+                  }
+                />
+              ))}
             </ul>
           )}
         </Bloco>
