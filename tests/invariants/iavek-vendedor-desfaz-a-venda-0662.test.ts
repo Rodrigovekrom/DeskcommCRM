@@ -15,6 +15,7 @@ const CARRO = `${N}001`;
 const FUNIL = `${N}002`;
 const ABERTA = `${N}003`;
 const VENDIDO = `${N}004`;
+const FUTURA = `${N}005`;
 const LEAD = `${N}006`;
 const DATA = "2026-11-14T15:00:00Z";
 const VALOR = 7_500_000;
@@ -57,6 +58,8 @@ beforeAll(() => {
       ('${ABERTA}', '${GOV_ORG}', '${FUNIL}', 'Aberta', 'aberta-0662', 1) on conflict (id) do nothing;
     insert into public.crm_stages (id, organization_id, pipeline_id, name, slug, position, is_won) values
       ('${VENDIDO}', '${GOV_ORG}', '${FUNIL}', 'Vendido', 'vendido-0662', 2, true) on conflict (id) do nothing;
+    insert into public.crm_stages (id, organization_id, pipeline_id, name, slug, position, is_compra_futura) values
+      ('${FUTURA}', '${GOV_ORG}', '${FUNIL}', 'Compra futura', 'futura-0662', 3, true) on conflict (id) do nothing;
     insert into public.crm_leads (id, organization_id, pipeline_id, stage_id, title, position_in_stage, contact_id, owner_user_id, owner_kind, custom_fields)
       values ('${LEAD}', '${GOV_ORG}', '${FUNIL}', '${ABERTA}', 'Lead 0662', 1, '${GOV_CONTACT_1}', '${GOV_AGENT_A}', 'user', '{"carro_interesse": "${CARRO}"}')
       on conflict (id) do nothing;`);
@@ -91,6 +94,17 @@ describe("0662: quem tira do Vendido", () => {
     expect(gerencia).toBeGreaterThan(0);
     expect(avisos()).toBe(gerencia);
     expect(n(`select count(*) from public.notificacoes where tipo='venda_desfeita' and user_id in ('${GOV_AGENT_A}','${GOV_AGENT_B}');`)).toBe(0);
+  });
+
+  it("o dono, direto para a Compra futura: com o motivo e o mês na mesma escrita passa; sem o motivo, não", () => {
+    vender();
+    const mes = um("select to_char(now() + interval '3 months', 'YYYY-MM') || '-01';");
+    expect(tentar(GOV_AGENT_A, `stage_id='${FUTURA}', compra_futura_mes='${mes}'`)).toMatch(/vendido_sem_motivo/);
+    expect(status()).toBe("won");
+    expect(tentar(GOV_AGENT_A, `stage_id='${FUTURA}', compra_futura_mes='${mes}', ${motivo("Vai trocar em março", "g")}`)).toBe("1");
+    expect(status()).not.toBe("won");
+    expect(desfeitas()).toBe(1);
+    expect(campo("motivo")).toBe("Vai trocar em março");
   });
 
   it("outro vendedor não tira, nem passando o lead vendido para si antes", () => {

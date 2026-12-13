@@ -192,7 +192,11 @@ export function KanbanBoard({
     onTravaDaLoja: setTravaDaLoja,
     onAgendadoSemHorario: setAgendarAntes,
     // o servidor pediu o motivo (ex.: o Desfazer de uma perda): a mesma janela, com o mesmo movimento
-    onMotivoDaReabertura: setReaberturaPendente,
+    onMotivoDaReabertura: (args) => {
+      // do Vendido para a Compra futura: o mês já foi escolhido e segue em `args`; a janela dele dá lugar à do motivo
+      setCompraFuturaPendente(null);
+      setReaberturaPendente(args);
+    },
     // ia.vek v1.9.71: o cliente já tem outro cartão aberto: o reabrir NÃO acontece; o aviso leva ao cartão aberto.
     onClienteJaTemCartao: (outro) => {
       setReaberturaPendente(null);

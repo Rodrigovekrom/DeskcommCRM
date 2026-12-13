@@ -290,8 +290,14 @@ export async function POST(
     !stage.is_lost &&
     !stage.is_won &&
     !(stage as { is_compra_futura?: boolean }).is_compra_futura;
-  const motivoReabertura = reabrindo ? (input.motivo_reabertura?.trim() ?? "") : "";
-  if (reabrindo && motivoReabertura.length < 3) {
+  // ia.vek CRM-492 (Lupa 200044, Maestro 201144): do Vendido direto para a COMPRA FUTURA a venda também é desfeita:
+  // pede o motivo (o banco só aceita o DONO com ele nesta escrita, 0662) e o carro volta ao estoque. Não é reabertura:
+  // o relógio das 72h, as tarefas e a trava de "um cartão por cliente" ficam como eram.
+  const vendaParaCompraFutura =
+    deStatus === "won" && Boolean((stage as { is_compra_futura?: boolean }).is_compra_futura);
+  const pedeMotivo = reabrindo || vendaParaCompraFutura;
+  const motivoReabertura = pedeMotivo ? (input.motivo_reabertura?.trim() ?? "") : "";
+  if (pedeMotivo && motivoReabertura.length < 3) {
     return fail(
       "motivo_da_reabertura_obrigatorio",
       deStatus === "won"
@@ -365,7 +371,12 @@ export async function POST(
           ...(deStatus === "won" ? { motivo_reabertura: { texto: motivoReabertura, em: agora } } : {}),
         };
       })()
-    : null;
+    : vendaParaCompraFutura
+      ? {
+          ...(leadAtual.source_metadata ?? {}),
+          motivo_reabertura: { texto: motivoReabertura, em: new Date().toISOString() },
+        }
+      : null;
 
   // OCC update (Pattern B / Spec 09 §7.2). O motivo da perda entra NA MESMA
   // escrita que muda a etapa — nunca numa segunda, que teria janela.
@@ -470,7 +481,7 @@ export async function POST(
       to_stage_id: input.stage_id,
       pipeline_id: lead.pipeline_id,
       ...(venda?.ok ? { valor_final_cents: venda.valorCents, data_da_venda: venda.data } : {}),
-      ...(reabrindo ? { motivo_reabertura: motivoReabertura, de_status: deStatus } : {}),
+      ...(pedeMotivo ? { motivo_reabertura: motivoReabertura, de_status: deStatus } : {}),
     },
   });
   if (!atividade.ok) {
@@ -493,6 +504,14 @@ export async function POST(
   let cloneFechado: string | null = null;
   let tarefasDoClone = 0;
   let ligacoesCanceladas = 0;
+  if (deStatus === "won" && pedeMotivo) {
+    carroVoltou = await devolverCarroAoEstoque({
+      organizationId: lead.organization_id,
+      leadId,
+      carro: leadAtual.custom_fields?.carro_interesse,
+      requestId,
+    });
+  }
   if (reabrindo) {
     tarefasDevolvidas = await devolverTarefasDaPerda({
       organizationId: lead.organization_id,
@@ -515,14 +534,6 @@ export async function POST(
       cloneFechado = r.cloneFechado;
       tarefasDoClone = r.tarefasDoClone;
       ligacoesCanceladas = r.ligacoesCanceladas;
-    }
-    if (deStatus === "won") {
-      carroVoltou = await devolverCarroAoEstoque({
-        organizationId: lead.organization_id,
-        leadId,
-        carro: leadAtual.custom_fields?.carro_interesse,
-        requestId,
-      });
     }
     const nota = await emitLeadActivity(supabase, {
       organizationId: lead.organization_id,
@@ -614,6 +625,7 @@ export async function POST(
       ...(reabrindo && deStatus === "won"
         ? { reabriu_do_vendido: true, tarefas_devolvidas: tarefasDevolvidas, carro_voltou: carroVoltou }
         : {}),
+      ...(vendaParaCompraFutura ? { vendido_para_compra_futura: true, carro_voltou: carroVoltou } : {}),
     },
   });
 
@@ -644,7 +656,9 @@ export async function POST(
               }
             : {}),
         }
-      : finalLead,
+      : vendaParaCompraFutura
+        ? { ...finalLead, carro_voltou: carroVoltou }
+        : finalLead,
     { requestId },
   );
 }
