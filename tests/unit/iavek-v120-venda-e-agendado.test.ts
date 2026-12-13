@@ -23,6 +23,9 @@ describe("v1.9.20: as recusas do banco viram recusa de negócio", () => {
   it.each([
     ["venda_so_gerente: x", "PT403", "venda_so_gerente"],
     ["venda_data_invalida: x", "PT422", "venda_data_invalida"],
+    ["vendido_so_dono_tira: x", "PT403", "vendido_so_dono_tira"],
+    ["vendido_dono_so_gerente: x", "PT403", "vendido_dono_so_gerente"],
+    ["vendido_sem_motivo: x", "PT422", "motivo_da_reabertura_obrigatorio"],
     ["agendado_sem_horario: x", "PT422", "iavek_agendado_sem_horario"],
   ])("%s", (message, code, codigo) => {
     expect(recusaDeMotivoDaPerdaPeloBanco({ code, message })?.codigo).toBe(codigo);

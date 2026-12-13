@@ -27,6 +27,7 @@ import {
   MOTIVO_DA_TRANSFERENCIA,
   decideMotivoDaPerda,
   recusaDeMotivoDaPerdaPeloBanco,
+  statusDaRecusaPeloBanco,
 } from "@/lib/leads/motivo-da-perda";
 import { encerraDemanda } from "@/lib/leads/encerramento";
 import { mesclarSourceMetadata } from "@/lib/leads/mesclar-source-metadata";
@@ -270,8 +271,9 @@ export async function POST(
   // DESFAZER DEPOIS DE VENDIDO (ia.vek v1.9.59.2, regra do Rodrigo): o lead 'won' que vai para uma etapa ABERTA
   // segue o MESMO caminho (motivo obrigatório, relógio zerado, tarefas devolvidas, nota "Reabriu do Vendido"), e o
   // carro vendido volta ao estoque (`devolverCarroAoEstoque`). Valor, data e motivo da venda não são tocados aqui:
-  // a trava "só gerente corrige valor/data" (0608, `fn_iavek_venda_so_gerente_corrige`) segue no banco — e, na
-  // loja de carros, ela também recusa quem não é gerente tirando o lead do Vendido (`venda_so_gerente`). O valor do
+  // a trava "só gerente corrige valor/data" (0608, `fn_iavek_venda_so_gerente_corrige`) segue no banco. Quem tira do
+  // Vendido, na loja de carros: o DONO do lead ou a gerência (CRM-492, 0662; `vendido_so_dono_tira`), e a data e o
+  // valor da venda desfeita ficam no histórico (gatilho `fn_iavek_registra_venda_desfeita`). O valor do
   // lead aberto volta ao preço do estoque sozinho (0600, `fn_iavek_valor_do_carro`, quando o status vira 'open').
   // Andar entre etapas de venda ou reordenar a coluna Vendido não é reabrir (o destino é is_won).
   const leadAtual = lead as {
@@ -354,7 +356,14 @@ export async function POST(
     ? (() => {
         const { esteira_manter_ate: _manter, ...resto } = (leadAtual.source_metadata ?? {}) as Record<string, unknown>;
         void _manter;
-        return { ...resto, esteira_inicio: new Date().toISOString() };
+        const agora = new Date().toISOString();
+        return {
+          ...resto,
+          esteira_inicio: agora,
+          // ia.vek CRM-492 (0662): o banco só aceita que o DONO tire do Vendido com o motivo NESTA escrita, e o
+          // copia para a linha "Venda desfeita" do histórico.
+          ...(deStatus === "won" ? { motivo_reabertura: { texto: motivoReabertura, em: agora } } : {}),
+        };
       })()
     : null;
 
@@ -411,7 +420,7 @@ export async function POST(
     const recusa = recusaDeMotivoDaPerdaPeloBanco(updErr, user.idioma);
     // v1.8.3: a trava da loja leva a lista do que falta — a tela abre a janela, não um toast.
     if (recusa) {
-      return fail(recusa.codigo, recusa.mensagem, 422, {
+      return fail(recusa.codigo, recusa.mensagem, statusDaRecusaPeloBanco(recusa.codigo), {
         requestId,
         ...(recusa.faltam ? { details: { faltam: recusa.faltam } } : {}),
       });

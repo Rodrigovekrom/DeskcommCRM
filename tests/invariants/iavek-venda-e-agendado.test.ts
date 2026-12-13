@@ -100,8 +100,8 @@ describe("0608 — venda e Agendado", () => {
     expect(um(`select value_cents from public.crm_leads where id='${LEAD}';`)).toBe("7000000");
   });
 
-  it("o vendedor dono não tira de Vendido; o gerente pode", () => {
-    expect(moverComo(GOV_AGENT_A, LEAD, ABERTA)).toMatch(/venda_so_gerente/);
+  it("o vendedor dono não tira de Vendido SEM motivo (com motivo, pode: 0662, CRM-492); o gerente pode", () => {
+    expect(moverComo(GOV_AGENT_A, LEAD, ABERTA)).toMatch(/vendido_sem_motivo/);
     expect(um(`select status from public.crm_leads where id='${LEAD}';`)).toBe("won");
   });
 
