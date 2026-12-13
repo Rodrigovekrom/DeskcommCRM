@@ -61,6 +61,11 @@ const CONTACT_ID = "77777777-7777-4777-8777-777777777777";
 const CONVERSA_ID = "88888888-8888-4888-8888-888888888888";
 const CHANNEL_SESSION_ID = "99999999-9999-4999-8999-999999999999";
 
+const DESCONECTADO = "O WhatsApp está desconectado. Conecte e envie de novo.";
+const SEM_CONFIRMACAO =
+  "Não foi possível confirmar o envio. Confira na conversa se o PDF já chegou antes de enviar de novo.";
+const NA_FILA = { id: "msg-2", status: "queued", metadata: { queued_reason: "channel_session_not_working" } };
+
 const ROLE_RANK: Record<string, number> = { viewer: 1, agent: 2, manager: 3, admin: 4 };
 
 interface MundoOpts {
@@ -77,7 +82,13 @@ interface MundoOpts {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   propostaOriginal?: Partial<any>;
   /** Desfecho que `sendMessageHandler` devolve — o coração do D3. */
-  envioResultado?: { status: string; error_message?: string | null; id?: string };
+  envioResultado?: { status: string; error_message?: string | null; id?: string; metadata?: Record<string, unknown> };
+  /** CRM-599: o status gravado da conexão da conversa. Default: WORKING. */
+  conexao?: string | null;
+  /** CRM-599: a mensagem que o banco tem quando a rota procura ou relê (muda no meio do envio). */
+  mensagemNoBanco?: { id: string; status: string; metadata?: Record<string, unknown>; error_message?: string | null } | null;
+  /** CRM-599: a leitura da mensagem falha. */
+  leituraDaMensagemFalha?: boolean;
   /** Força o INSERT de `crm_proposal_items` da v2 a falhar (D3, ponto 5). */
   itensDaV2Falham?: boolean;
   /** A criação da v2 colide com o índice único de rascunho aberto (revisão C3, I1). */
@@ -132,6 +143,9 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
   const updatesCrmProposals: Array<{ id: string | null; dados: unknown }> = [];
   const atualizacoesDeMensagem: Array<{ id: string; patch: Record<string, unknown> }> = [];
   const propostasNoMock: Record<string, Proposta> = {};
+  const filtrosDaConexao: Array<[string, unknown]> = [];
+  const buscasDeMensagem: Array<Record<string, unknown>> = [];
+  const marcasNaMensagem: Array<Record<string, unknown>> = [];
 
   const proposta: Proposta = {
     id: PROPOSTA_ID,
@@ -149,6 +163,7 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
     total_cents: 500000,
     moeda: "BRL",
     created_at: "2026-09-26T00:00:00.000Z",
+    updated_at: "2026-09-26T00:00:00.000Z",
     // C1 (spec de 27/09): o envio passa a exigir modelo CONFIRMADO, então o
     // mundo padrão é a proposta BOA — modelo escolhido e o briefing que o
     // modelo de teste pede preenchido. Sem isto, todo caso que espera 200
@@ -287,7 +302,7 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
                     if (opts.outroEnvioNoMeio && linha) linha.status = "enviando";
                     if (!linha || !bateFiltro(linha)) return { data: null, error: null };
                     aplicar();
-                    return { data: { id: alvoId }, error: null };
+                    return { data: { ...linha }, error: null };
                   },
                 };
               },
@@ -402,15 +417,50 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
           }),
         };
       }
-      if (tabela === "messages") {
-        return {
-          update: (patch: Record<string, unknown>) => ({
-            eq: (_c: string, id: string) => {
-              atualizacoesDeMensagem.push({ id, patch });
-              return Promise.resolve({ error: null });
-            },
-          }),
+      if (tabela === "channel_sessions") {
+        const cadeia = {
+          select: () => cadeia,
+          eq: (c: string, v: unknown) => {
+            filtrosDaConexao.push([c, v]);
+            return cadeia;
+          },
+          maybeSingle: async () => ({ data: opts.conexao === null ? null : { status: opts.conexao ?? "WORKING" }, error: null }),
         };
+        return cadeia;
+      }
+      if (tabela === "messages") {
+        const noBanco = () => (opts.mensagemNoBanco !== undefined ? opts.mensagemNoBanco : (opts.envioResultado ?? null));
+        const consulta = (patch?: Record<string, unknown>) => {
+          const filtros: Record<string, unknown> = {};
+          const bate = () => {
+            const m = noBanco() as { status: string; metadata?: Record<string, unknown> } | null;
+            if (!m) return false;
+            if (filtros.status !== undefined && m.status !== filtros.status) return false;
+            return !filtros.comMotivo || Boolean(m.metadata?.queued_reason);
+          };
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const cadeia: any = {
+            eq: (c: string, v: unknown) => { filtros[c] = v; return cadeia; },
+            not: () => { filtros.comMotivo = true; return cadeia; },
+            gte: (c: string, v: unknown) => { filtros[`>=${c}`] = v; return cadeia; },
+            order: () => cadeia,
+            limit: () => cadeia,
+            select: () => cadeia,
+            maybeSingle: async () => {
+              if (!patch) buscasDeMensagem.push({ ...filtros });
+              if (!patch && opts.leituraDaMensagemFalha) return { data: null, error: { message: "banco fora" } };
+              if (!bate()) return { data: null, error: null };
+              if (patch) marcasNaMensagem.push(patch);
+              return { data: noBanco(), error: null };
+            },
+            then: (resolve: (x: { error: null }) => void) => {
+              if (patch) atualizacoesDeMensagem.push({ id: String(filtros.id), patch });
+              resolve({ error: null });
+            },
+          };
+          return cadeia;
+        };
+        return { select: () => consulta(), update: (patch: Record<string, unknown>) => consulta(patch) };
       }
       // CRM-440: os avisos do sino (gerentes e admins ativos; quem envia também está na lista, para provar o filtro).
       if (tabela === "user_organizations") {
@@ -518,6 +568,9 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
   return {
     ordemDeChamadas,
     chamadasConversas,
+    filtrosDaConexao,
+    buscasDeMensagem,
+    marcasNaMensagem,
     avisosDoSino,
     get numeroFoiAlocado() { return numeroFoiAlocado; },
     get pdfFoiGerado() { return pdfFoiGerado; },
@@ -584,16 +637,11 @@ describe("POST /api/v1/proposals/[id]/send", () => {
       }
     });
 
-    it("na fila do WhatsApp: avisa igual e já grava quem enviou (o Meu dia acha a proposta por ele)", async () => {
-      const mundo = montarMundoDeEnvio({
-        papel: "agent",
-        donoDoLead: USER_ID,
-        envioResultado: { id: "msg-1", status: "queued" },
-      });
-      const res = await mundo.POST();
-      expect(res.status).toBe(200);
-      expect(mundo.obterProposta(PROPOSTA_ID)).toMatchObject({ status: "enviando", sent_by_user_id: USER_ID });
-      expect(mundo.avisosDoSino).toHaveLength(2);
+    it("CRM-599: na fila porque a conexão caiu no meio: rascunho com o motivo, e a gerência NÃO é avisada", async () => {
+      const mundo = montarMundoDeEnvio({ papel: "agent", donoDoLead: USER_ID, envioResultado: NA_FILA });
+      expect((await mundo.POST()).status).toBe(200);
+      expect(mundo.obterProposta(PROPOSTA_ID)).toMatchObject({ status: "rascunho", ultima_falha_envio: DESCONECTADO });
+      expect(mundo.avisosDoSino).toEqual([]);
     });
 
     it("o envio falhou: a proposta volta a rascunho e a gerência NÃO é avisada", async () => {
@@ -733,15 +781,81 @@ describe("POST /api/v1/proposals/[id]/send", () => {
     expect(mundo.propostaEnviada?.ultima_falha_envio).toBe("boundary stale");
   });
 
-  it("WhatsApp enfileira (sem credencial): a proposta continua enviando", async () => {
-    const mundo = montarMundoDeEnvio({
-      papel: "manager",
-      envioResultado: { id: "msg-2", status: "queued", error_message: null },
+  describe("CRM-599: a proposta só é enviada quando a mensagem saiu", () => {
+    it.each([["desconectada", "STOPPED"], ["pedindo o código", "SCAN_QR_CODE"], ["inexistente", null]])(
+      "conexão da conversa %s: 409 com a frase, antes do número e do PDF, e sem aviso",
+      async (_caso, conexao) => {
+        const mundo = montarMundoDeEnvio({ papel: "agent", donoDoLead: USER_ID, conexao });
+        const res = await mundo.POST();
+        expect(res.status).toBe(409);
+        expect(((await res.json()) as { error: { message: string } }).error.message).toBe(DESCONECTADO);
+        expect(mundo.filtrosDaConexao).toEqual([["organization_id", ORG_ID], ["id", CHANNEL_SESSION_ID]]);
+        expect([mundo.numeroFoiAlocado, mundo.pdfFoiGerado, mundo.mensagemEnviada]).toEqual([false, false, false]);
+        expect(mundo.updatesCrmProposals).toEqual([]);
+        expect(mundo.avisosDoSino).toEqual([]);
+      },
+    );
+
+    it("segurada na fila: a mensagem vira falha (nunca sai sozinha) e a proposta volta com o número e a mensagem", async () => {
+      const mundo = montarMundoDeEnvio({ envioResultado: NA_FILA });
+      await mundo.POST();
+      expect(mundo.marcasNaMensagem).toEqual([
+        { status: "failed", error_code: "proposal_not_sent", error_message: DESCONECTADO },
+      ]);
+      expect(mundo.propostaEnviada).toMatchObject({ status: "rascunho", numero: 42, message_id: "msg-2" });
+      expect(mundo.leadValueCentsDepois).toBeNull();
     });
-    const res = await mundo.POST();
-    expect(res.status).toBe(200);
-    expect(mundo.propostaEnviada?.status).toBe("enviando");
-    expect(mundo.leadValueCentsDepois).toBeNull();
+
+    it("segurada na fila que SAIU antes da marca: conta como enviada, sem marcar falha", async () => {
+      const mundo = montarMundoDeEnvio({ envioResultado: NA_FILA, mensagemNoBanco: { id: "msg-2", status: "sent" } });
+      await mundo.POST();
+      expect(mundo.marcasNaMensagem).toEqual([]);
+      expect(mundo.propostaEnviada?.status).toBe("enviada");
+    });
+
+    it.each([
+      ["'queued' sem motivo (a gravação do 'sent' falhou)", { id: "m", status: "queued", metadata: {} }],
+      ["o WhatsApp não respondeu a tempo", { id: "m", status: "failed", error_message: "waha_timeout: não respondeu em 15000ms (http://waha)" }],
+    ])("%s: não diz que não saiu, não marca a mensagem e não avisa a gerência", async (_caso, envioResultado) => {
+      const mundo = montarMundoDeEnvio({ papel: "agent", donoDoLead: USER_ID, envioResultado });
+      await mundo.POST();
+      expect(mundo.propostaEnviada).toMatchObject({ status: "rascunho", ultima_falha_envio: SEM_CONFIRMACAO });
+      expect(mundo.marcasNaMensagem).toEqual([]);
+      expect(mundo.avisosDoSino).toEqual([]);
+    });
+
+    it("'sending': fica em envio para o cron conferir, com a mensagem gravada e sem aviso", async () => {
+      const mundo = montarMundoDeEnvio({ papel: "agent", donoDoLead: USER_ID, envioResultado: { id: "m", status: "sending" } });
+      await mundo.POST();
+      expect(mundo.propostaEnviada).toMatchObject({ status: "enviando", message_id: "m" });
+      expect(mundo.avisosDoSino).toEqual([]);
+    });
+
+    it("o envio lança DEPOIS de a mensagem sair: a mensagem decide, e a proposta é enviada", async () => {
+      const mundo = montarMundoDeEnvio({ mensagemNoBanco: { id: "m", status: "sent" } });
+      mocks.sendMessageHandler.mockRejectedValueOnce(new Error("banco caiu"));
+      await mundo.POST();
+      expect(mundo.propostaEnviada).toMatchObject({ status: "enviada", message_id: "m" });
+      expect(mundo.buscasDeMensagem[0]).toMatchObject({
+        organization_id: ORG_ID, contact_id: CONTACT_ID, "metadata->>proposal_id": PROPOSTA_ID,
+        ">=created_at": "2026-09-26T00:00:00.000Z",
+      });
+    });
+
+    it("o envio lança e não dá para ler a mensagem: rascunho sem afirmar que não saiu", async () => {
+      const mundo = montarMundoDeEnvio({ leituraDaMensagemFalha: true });
+      mocks.sendMessageHandler.mockRejectedValueOnce(new Error("banco caiu"));
+      await mundo.POST();
+      expect(mundo.propostaEnviada).toMatchObject({ status: "rascunho", ultima_falha_envio: SEM_CONFIRMACAO });
+    });
+
+    it("a mensagem leva a marca da proposta; o reenvio esquece a mensagem antiga e já congela o documento", async () => {
+      const mundo = montarMundoDeEnvio({ propostaOriginal: { message_id: "msg-velha" } });
+      await mundo.POST();
+      expect(mocks.sendMessageHandler.mock.calls[0]![2]).toMatchObject({ metadata: { proposal_id: PROPOSTA_ID } });
+      const entrada = mundo.updatesCrmProposals.find((u) => (u.dados as { status?: string }).status === "enviando")!.dados;
+      expect(entrada).toMatchObject({ message_id: null, destinatario_nome: "Cliente", template_snapshot: { slug: "site_institucional" } });
+    });
   });
 
   it("proposta já enviada: 409, NUNCA reenvia nem cria v2 aqui (C4 — isso agora é revisar)", async () => {

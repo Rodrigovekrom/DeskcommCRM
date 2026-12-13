@@ -27,7 +27,15 @@ import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
-import { resolverAvisoDeRevisaoSeProntaOuEncerrada } from "@/lib/propostas/aviso-de-revisao";
+import {
+  acharMensagemDoEnvio,
+  concluirEnvio,
+  devolverARascunho,
+  ENVIO_NAO_CONFIRMADO,
+  resolverDesfecho,
+  WHATSAPP_DESCONECTADO,
+  type MensagemDaProposta,
+} from "@/lib/propostas/desfecho-do-envio";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
@@ -90,7 +98,7 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     return fail("proposal_context_stale", t("Esta proposta não pode ser enviada neste estado."), 409, { requestId });
   }
   const aguardavaAprovacao = statusLido === AGUARDANDO_APROVACAO;
-  // Os avisos do sino depois que a proposta saiu (ou entrou na fila do WhatsApp).
+  // Os avisos do sino só depois que a proposta saiu de verdade (CRM-599).
   const avisarDoEnvio = async () => {
     // ia.vek v1.7.6: quem pediu a aprovação fica sabendo que ela saiu.
     if (aguardavaAprovacao) {
@@ -198,6 +206,17 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
         .maybeSingle();
   if (!conversa) return fail("validation_failed", t("Nenhuma conversa com este contato para enviar."), 422, { requestId });
 
+  // ia.vek CRM-599: com a conexão DESTA conversa fora do ar a proposta não sai. Dizer já, antes de gastar número e PDF.
+  // O status gravado pode estar atrasado: o desfecho lá embaixo trata a conexão que cai no meio.
+  const { data: conexao, error: erroDaConexao } = await admin
+    .from("channel_sessions")
+    .select("status")
+    .eq("organization_id", authz.org.orgId)
+    .eq("id", conversa.channel_session_id)
+    .maybeSingle();
+  if (erroDaConexao) return fail("internal_error", erroDaConexao.message, 500, { requestId });
+  if (conexao?.status !== "WORKING") return fail("state_conflict", t(WHATSAPP_DESCONECTADO), 409, { requestId });
+
   // ─── THROTTLE PRIMEIRO — antes de gastar numero ou gerar PDF (correção 1/2) ───
   const foraDaJanela = await adiarAteAJanelaAbrir(admin, authz.org.orgId, conversa.channel_session_id);
   if (foraDaJanela) {
@@ -243,21 +262,6 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   } else {
     numeroEAno = await alocarNumero(admin, { orgId: authz.org.orgId, propostaId: propostaAlvo.id });
   }
-  // ia.vek CRM-440 (Lupa 195251): só entra em `enviando` quem ainda acha o status que leu. Dois cliques juntos (ou o
-  // reenvio depois de uma falha, quando o número já existe) não mandam o mesmo PDF duas vezes ao cliente.
-  const { data: entrouEmEnvio, error: erroAoEntrar } = await admin
-    .from("crm_proposals")
-    .update({ status: "enviando", ultima_falha_envio: null })
-    .eq("organization_id", authz.org.orgId)
-    .eq("id", propostaAlvo.id)
-    .eq("status", statusLido)
-    .select("id")
-    .maybeSingle();
-  if (erroAoEntrar) return fail("internal_error", erroAoEntrar.message, 500, { requestId });
-  if (!entrouEmEnvio) {
-    return fail("proposal_context_stale", t("Esta proposta não pode ser enviada neste estado."), 409, { requestId });
-  }
-
   const destinatarioNome = rotuloDoContato(contato, t);
 
   // M5 — snapshot do modelo/documento usados nesta emissão (spec §5.5:
@@ -270,14 +274,42 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     ? { secoes: documento.secoes, variaveisFaltando: documento.pendencias }
     : null;
 
+  // ia.vek CRM-440 (Lupa 195251): só entra em `enviando` quem ainda acha o status que leu. Dois cliques juntos (ou o
+  // reenvio depois de uma falha, quando o número já existe) não mandam o mesmo PDF duas vezes ao cliente.
+  const { data: entrouEmEnvio, error: erroAoEntrar } = await admin
+    .from("crm_proposals")
+    .update({
+      status: "enviando", ultima_falha_envio: null,
+      // CRM-599: a mensagem de uma tentativa anterior não vale para esta; e o que o cron precisa para concluir, se o
+      // servidor cair no meio, já fica gravado.
+      message_id: null, destinatario_nome: destinatarioNome,
+      template_snapshot: templateSnapshot, rendered_snapshot: renderedSnapshot,
+    })
+    .eq("organization_id", authz.org.orgId)
+    .eq("id", propostaAlvo.id)
+    .eq("status", statusLido)
+    .select("id")
+    .maybeSingle();
+  if (erroAoEntrar) return fail("internal_error", erroAoEntrar.message, 500, { requestId });
+  if (!entrouEmEnvio) {
+    return fail("proposal_context_stale", t("Esta proposta não pode ser enviada neste estado."), 409, { requestId });
+  }
+
   // ─── PDF, upload e envio: qualquer EXCEÇÃO aqui (não só um desfecho de
   // mensagem) também é "falha em qualquer passo" (D3, ponto 3) — sem este
   // try/catch a proposta ficava presa em `enviando` até o cron
   // `proposta-travada` agir, 5 minutos depois, por um erro que já era
   // conhecido no mesmo request. ───
-  let pdfPath: string;
-  let signedUrl: string;
-  let mensagem: Awaited<ReturnType<typeof sendMessageHandler>>;
+  const daProposta = { orgId: authz.org.orgId, propostaId: propostaAlvo.id };
+  const comoEstaAgora = async () => {
+    const { data } = await admin
+      .from("crm_proposals").select("*").eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id).maybeSingle();
+    return ok(data, { requestId });
+  };
+  let pdfPath: string | null = null;
+  /** Quando a mensagem pode ter nascido (hora do banco). `null` = nada foi mandado ainda. */
+  let mandadaDesde: string | null = null;
+  let mensagem: MensagemDaProposta;
   try {
     // A montagem do PDF é a MESMA função que a prévia da tela chama
     // (`lib/propostas/pdf-da-proposta.ts`): uma diferença entre o arquivo que
@@ -296,14 +328,27 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
       orgId: authz.org.orgId, propostaId: propostaAlvo.id, buffer: pdfBuffer,
     });
     pdfPath = salvo.path;
-    signedUrl = salvo.signedUrl;
+    const signedUrl = salvo.signedUrl;
 
     await espacarEnvio(conversa.channel_session_id);
+
+    const { data: prontaParaMandar, error: erroAoGravarPdf } = await admin
+      .from("crm_proposals")
+      .update({ pdf_path: pdfPath })
+      .eq("organization_id", authz.org.orgId)
+      .eq("id", propostaAlvo.id)
+      .eq("status", "enviando")
+      .select("id, updated_at")
+      .maybeSingle();
+    if (erroAoGravarPdf) throw new Error(erroAoGravarPdf.message);
+    // Saiu de `enviando` enquanto o PDF era montado (o cron devolveu): não manda.
+    if (!prontaParaMandar) return await comoEstaAgora();
+    mandadaDesde = prontaParaMandar.updated_at as string;
 
     mensagem = await sendMessageHandler(
       admin,
       { organization_id: authz.org.orgId, actor: { type: "user", id: authz.user.id }, requestId, idioma: authz.user.idioma },
-      { conversation_id: conversa.id, type: "document", media_url: signedUrl, media_mime: "application/pdf" },
+      { conversation_id: conversa.id, type: "document", media_url: signedUrl, media_mime: "application/pdf", metadata: { proposal_id: propostaAlvo.id } },
     );
 
     // O clique no anexo depois (GET /api/v1/messages/[id]/media) só reaproveita
@@ -315,108 +360,60 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     // segunda escrita, direto na linha, depois que ela já existe.
     await admin.from("messages").update({ media_storage_path: pdfPath }).eq("id", mensagem.id);
   } catch (erro) {
-    const { data: revertida } = await admin
-      .from("crm_proposals")
-      .update({
-        status: "rascunho",
-        ultima_falha_envio: erro instanceof Error ? erro.message : "Falha desconhecida ao enviar.",
-      })
-      .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id)
-      .select("*").single();
-    return ok(revertida, { requestId });
+    // CRM-599: a exceção pode vir DEPOIS de o WhatsApp aceitar. Se a mensagem existe, é ela que decide.
+    let achada: MensagemDaProposta | null = null;
+    let motivo = erro instanceof Error ? erro.message : "Falha desconhecida ao enviar.";
+    if (mandadaDesde) {
+      try {
+        achada = await acharMensagemDoEnvio(admin, {
+          ...daProposta, contactId: proposta.contact_id as string, desde: mandadaDesde,
+        });
+      } catch {
+        motivo = ENVIO_NAO_CONFIRMADO;
+      }
+    }
+    if (!achada) {
+      const revertida = await devolverARascunho(admin, { ...daProposta, motivo });
+      return revertida ? ok(revertida, { requestId }) : await comoEstaAgora();
+    }
+    mensagem = achada;
   }
 
   // ─── Desfecho decidido pelo status DEVOLVIDO pela mensagem, nunca pela
-  // ausência de exceção (D3 — "pior do que parece") ───
-  if (mensagem.status === "failed") {
-    const { data: revertida } = await admin
-      .from("crm_proposals")
-      .update({
-        status: "rascunho",
-        pdf_path: pdfPath,
-        message_id: mensagem.id,
-        ultima_falha_envio: mensagem.error_message ?? "Falha desconhecida ao enviar.",
-      })
-      .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id)
-      .select("*").single();
-    return ok(revertida, { requestId });
+  // ausência de exceção (D3 — "pior do que parece"), e pela MESMA régua do
+  // cron `proposta-travada` (CRM-599) ───
+  const desfecho = await resolverDesfecho(admin, authz.org.orgId, mensagem).catch(() => ({ tipo: "aguardar" as const }));
+  if (desfecho.tipo === "rascunho") {
+    const revertida = await devolverARascunho(admin, {
+      ...daProposta, motivo: desfecho.motivo, campos: { message_id: mensagem.id },
+    });
+    return revertida ? ok(revertida, { requestId }) : await comoEstaAgora();
   }
-
-  if (mensagem.status === "queued") {
-    const { data: emFila } = await admin
-      .from("crm_proposals")
-      // Quem enviou fica gravado já na fila: é por ele que o Meu dia do vendedor acha a proposta.
-      .update({ pdf_path: pdfPath, message_id: mensagem.id, sent_by_user_id: authz.user.id })
-      .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id)
-      .select("*").single();
-    await avisarDoEnvio();
-    return ok(emFila, { requestId });
+  if (desfecho.tipo === "aguardar") {
+    // Ainda saindo: o cron confere daqui a 5 min. Ninguém é avisado de um envio que não se confirmou.
+    await admin
+      .from("crm_proposals").update({ message_id: mensagem.id })
+      .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id).eq("status", "enviando");
+    return await comoEstaAgora();
   }
 
   // sent | delivered | read → enviada de verdade.
-  const { data: enviada } = await admin
-    .from("crm_proposals")
-    .update({
-      status: "enviada", pdf_path: pdfPath, sent_at: new Date().toISOString(),
-      sent_by_user_id: authz.user.id, message_id: mensagem.id, destinatario_nome: destinatarioNome,
-      template_snapshot: templateSnapshot, rendered_snapshot: renderedSnapshot,
-    })
-    .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id)
-    .select("*").single();
-
-  // N2 (aviso de revisão): enviada não está mais em rascunho — não faz mais
-  // sentido revisar. Fire-and-forget, nunca derruba o envio já confirmado.
-  void resolverAvisoDeRevisaoSeProntaOuEncerrada(admin, authz.org.orgId, propostaAlvo.id, { forcar: true });
-
-  // D4 — a v2 foi EFETIVAMENTE enviada: a v1 sai de cena (vira
-  // `substituida`). Só aqui: nem na criação da v2 (revise/route.ts, onde a v1
-  // continua `enviada` de propósito), nem em falha/fila (a v2 volta a
-  // rascunho e a v1 segue vigente).
-  //
-  // `.eq("status", "enviada")` (achado Crítico da revisão C4): a v1 pode ter
-  // sido decidida (aceita/recusada) ENQUANTO a v2 ficava em rascunho — nada
-  // impede `decide/route.ts` de agir sobre ela nesse meio-tempo, porque só
-  // exige `status = 'enviada'`. Sem o filtro, este UPDATE sobrescrevia a
-  // decisão já registrada (e `decided_at`/`decided_by_user_id` continuavam
-  // gravados numa linha que juridicamente não conta mais como aceita/
-  // recusada). Com o filtro, a v1 só vira `substituida` se AINDA estiver
-  // `enviada` — decidida, o UPDATE não afeta linha nenhuma, sem erro.
-  // Achado Importante da revisão final da C3b+E1: o retorno automático da v1
-  // (`v1.retorno_id`) sobrevivia à troca em silêncio — `agendaRetornoNoCrm`
-  // recusa por `ja_existe_retorno` (o negócio já tem retorno aberto, que É o
-  // da v1) e a v2 seguia sem `retorno_id`; o decide só cancela o retorno da
-  // proposta que ele está decidindo, então R1 nunca era cancelado e disparava
-  // depois do cliente já ter aceitado/recusado a v2. Guardamos aqui o
-  // `retorno_id` da v1 para herdá-lo na v2 quando o agendamento novo colidir
-  // com ele (ver bloco N2 abaixo).
-  let retornoHerdadoDaV1: string | null = null;
-  if (propostaAlvo.substitui_id) {
-    const { data: v1AntesDaTroca } = await admin
-      .from("crm_proposals")
-      .select("retorno_id")
-      .eq("organization_id", authz.org.orgId)
-      .eq("id", propostaAlvo.substitui_id)
-      .maybeSingle();
-    retornoHerdadoDaV1 = (v1AntesDaTroca as { retorno_id: string | null } | null)?.retorno_id ?? null;
-
-    await admin
-      .from("crm_proposals")
-      .update({ status: "substituida" })
-      .eq("organization_id", authz.org.orgId)
-      .eq("id", propostaAlvo.substitui_id)
-      .eq("status", "enviada");
-  }
+  const concluida = await concluirEnvio(admin, {
+    orgId: authz.org.orgId,
+    proposta: {
+      id: propostaAlvo.id, lead_id: proposta.lead_id, contact_id: proposta.contact_id,
+      substitui_id: propostaAlvo.substitui_id, numero: numeroEAno.numero, ano: numeroEAno.ano,
+    },
+    campos: { sent_at: new Date().toISOString(), sent_by_user_id: authz.user.id, message_id: mensagem.id },
+    actor: { type: "user", id: authz.user.id },
+  });
+  if (!concluida) return await comoEstaAgora();
+  const { proposta: enviada, retornoDaAnterior: retornoHerdadoDaV1 } = concluida;
 
   const totalDoLead = propostaAlvo.total_cents;
   const valorAntes = lead?.value_cents ?? null;
   if (proposta.lead_id) {
     await admin.from("crm_leads").update({ value_cents: totalDoLead }).eq("organization_id", authz.org.orgId).eq("id", proposta.lead_id);
-    await emitLeadActivity(admin, {
-      organizationId: authz.org.orgId, leadId: proposta.lead_id, contactId: proposta.contact_id,
-      type: "proposal_sent", sourceModule: "proposals", sourceId: propostaAlvo.id,
-      actor: { type: "user", id: authz.user.id },
-      reason: `Proposta ${numeroEAno.numero}/${numeroEAno.ano} enviada ao cliente`,
-    });
     await emitLeadActivity(admin, {
       organizationId: authz.org.orgId, leadId: proposta.lead_id, contactId: proposta.contact_id,
       type: "proposal_value_changed", sourceModule: "proposals", sourceId: propostaAlvo.id,

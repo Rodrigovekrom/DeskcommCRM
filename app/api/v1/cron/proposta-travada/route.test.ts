@@ -1,137 +1,190 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock("@/lib/propostas/aviso-de-revisao", () => ({ resolverAvisoDeRevisaoSeProntaOuEncerrada: vi.fn(async () => undefined) }));
 
 import { recuperarPropostasTravadas } from "./route";
 
-interface LinhaFalsa {
-  id: string;
-  organization_id: string;
-  status: string;
-  message_id?: string | null;
+type Linha = Record<string, unknown>;
+type Filtro = (l: Linha) => boolean;
+
+const AGORA = new Date("2026-12-13T20:00:00.000Z");
+const ha = (min: number) => new Date(AGORA.getTime() - min * 60_000).toISOString();
+const DESCONECTADO = "O WhatsApp está desconectado. Conecte e envie de novo.";
+const SEM_CONFIRMACAO =
+  "Não foi possível confirmar o envio. Confira na conversa se o PDF já chegou antes de enviar de novo.";
+
+/** Banco falso que HONRA os filtros, no SELECT e no UPDATE: é a trava do UPDATE que protege quem confirmou no meio. */
+function banco(tabelas: Record<string, Linha[]>, gancho?: { antesDoUpdate?: (t: string) => void; erroEm?: (id: unknown) => boolean }) {
+  const campo = (l: Linha, c: string) => {
+    const [a, b] = c.split("->>");
+    return b ? ((l[a!] as Linha | undefined)?.[b] ?? null) : (l[c] ?? null);
+  };
+  const consulta = (t: string, patch?: Linha) => {
+    const filtros: Filtro[] = [];
+    let idPedido: unknown;
+    let ordem: string | null = null;
+    const rodar = () => {
+      if (patch) gancho?.antesDoUpdate?.(t);
+      if (t === "messages" && gancho?.erroEm?.(idPedido)) return { data: null, error: { message: "banco fora" } };
+      let achadas = (tabelas[t] ?? []).filter((l) => filtros.every((f) => f(l)));
+      if (ordem) achadas = [...achadas].sort((a, b) => (String(a[ordem!]) < String(b[ordem!]) ? 1 : -1));
+      if (patch) for (const l of achadas) Object.assign(l, patch);
+      return { data: achadas.map((l) => ({ ...l })), error: null };
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const c: any = {
+      select: () => c,
+      eq: (k: string, v: unknown) => { if (k === "id") idPedido = v; filtros.push((l) => campo(l, k) === v); return c; },
+      lt: (k: string, v: string) => { filtros.push((l) => String(campo(l, k)) < v); return c; },
+      gte: (k: string, v: string) => { filtros.push((l) => String(campo(l, k)) >= v); return c; },
+      not: (k: string) => { filtros.push((l) => campo(l, k) !== null); return c; },
+      order: (k: string) => { ordem = k; return c; },
+      limit: () => c,
+      maybeSingle: async () => { const r = rodar(); return { data: r.data?.[0] ?? null, error: r.error }; },
+      then: (ok: (r: unknown) => unknown) => Promise.resolve(rodar()).then(ok),
+    };
+    return c;
+  };
+  const admin = {
+    from: (t: string) => ({
+      select: () => consulta(t),
+      update: (patch: Linha) => consulta(t, patch),
+      insert: async (l: Linha) => { (tabelas[t] ??= []).push(l); return { error: null }; },
+    }),
+  };
+  return { admin: admin as never, t: tabelas };
 }
 
-/**
- * Banco falso mínimo, mas que HONRA os filtros de verdade: o SELECT só
- * devolve linhas com `status = 'enviando'` (a sonda), e o UPDATE só toca
- * linha cujo status AINDA seja `enviando` no momento da escrita (a trava
- * atômica) — nunca as que a sonda listou. É essa diferença que prova o claim:
- * ignorar o `.eq("status","enviando")` do UPDATE faria o teste de corrida
- * (abaixo) reverter uma proposta que já tinha confirmado.
- *
- * `apósSelecionar` roda DEPOIS que a sonda já capturou seu retrato (mas antes
- * do UPDATE) — é o gancho que simula o ack chegando NO MEIO da rodada do cron.
- */
-function bancoFalso(linhas: LinhaFalsa[], apósSelecionar?: () => void, mensagens: Record<string, string> = {}) {
-  const avisos: Array<{ organization_id: string }> = [];
-  const admin = {
-    from: (tabela: string) => {
-      if (tabela === "messages") {
-        return {
-          select: () => ({
-            in: async (_c: string, ids: string[]) => ({
-              data: ids.filter((id) => id in mensagens).map((id) => ({ id, status: mensagens[id] })),
-              error: null,
-            }),
-          }),
-        };
-      }
-      if (tabela === "crm_proposals") {
-        return {
-          select: () => ({
-            eq: (_c: string, _v: string) => ({
-              lt: () => ({
-                limit: async () => {
-                  const retrato = linhas
-                    .filter((l) => l.status === "enviando")
-                    .map((l) => ({ id: l.id, organization_id: l.organization_id, message_id: l.message_id ?? null }));
-                  apósSelecionar?.();
-                  return { data: retrato, error: null };
-                },
-              }),
-            }),
-          }),
-          update: (_dados: unknown) => ({
-            in: (_c: string, ids: string[]) => ({
-              eq: (campo: string, valor: string) => ({
-                select: async () => {
-                  if (campo !== "status" || valor !== "enviando") throw new Error("UPDATE sem a trava .eq('status','enviando')");
-                  const alvo = linhas.filter((l) => ids.includes(l.id) && l.status === "enviando");
-                  for (const l of alvo) l.status = "rascunho";
-                  return { data: alvo.map((l) => ({ id: l.id })), error: null };
-                },
-              }),
-            }),
-          }),
-        };
-      }
-      if (tabela === "agent_inbox_items") {
-        return { insert: async (linha: { organization_id: string }) => { avisos.push(linha); return { error: null }; } };
-      }
-      throw new Error(`tabela inesperada: ${tabela}`);
-    },
-  };
-  return { admin: admin as never, avisos, linhas };
-}
+const proposta = (o: Linha = {}): Linha => ({
+  id: "prop-1", organization_id: "org-1", status: "enviando", message_id: "msg-1", contact_id: "c-1", lead_id: "lead-1",
+  substitui_id: null, numero: 7, ano: 2026, destinatario_nome: "Cliente", updated_at: ha(10), ...o,
+});
+const mensagem = (status: string, o: Linha = {}): Linha => ({
+  id: "msg-1", organization_id: "org-1", contact_id: "c-1", status, metadata: { proposal_id: "prop-1" },
+  sent_at: ha(9), sent_by_user_id: "vendedor-1", created_at: ha(9), ...o,
+});
+const SEGURADA = { metadata: { proposal_id: "prop-1", queued_reason: "channel_session_not_working" } };
+
+let t: Record<string, Linha[]>;
+const rodar = (g?: Parameters<typeof banco>[1]) => recuperarPropostasTravadas(banco(t, g).admin, AGORA, "req-1");
 
 describe("recuperarPropostasTravadas", () => {
-  it("volta a rascunho proposta presa em enviando ha mais de 5 minutos, sem reenviar nada", async () => {
-    const { admin } = bancoFalso([{ id: "prop-1", organization_id: "org-1", status: "enviando" }]);
-    const result = await recuperarPropostasTravadas(admin, new Date(), "req-1");
-    expect(result).toEqual({ scanned: 1, revertidas: 1, organizations: 1 });
+  beforeEach(() => {
+    t = { crm_proposals: [proposta()], messages: [], agent_inbox_items: [], crm_lead_activities: [], contacts: [] };
   });
 
-  it("nao mexe em nada quando nao ha proposta presa", async () => {
-    const { admin } = bancoFalso([]);
-    const result = await recuperarPropostasTravadas(admin, new Date(), "req-1");
-    expect(result).toEqual({ scanned: 0, revertidas: 0, organizations: 0 });
+  it("nada preso, ou preso há menos de 5 min: nada é tocado", async () => {
+    t.crm_proposals = [proposta({ updated_at: ha(4) })];
+    expect(await rodar()).toEqual({ scanned: 0, revertidas: 0, confirmadas: 0, organizations: 0 });
+    expect(t.crm_proposals[0]!.status).toBe("enviando");
   });
 
-  it("agrupa por organizacao: duas propostas da mesma org geram UM aviso, nao dois", async () => {
-    const { admin, avisos } = bancoFalso([
-      { id: "prop-1", organization_id: "org-1", status: "enviando" },
-      { id: "prop-2", organization_id: "org-1", status: "enviando" },
-    ]);
-    const result = await recuperarPropostasTravadas(admin, new Date(), "req-1");
-    expect(result).toEqual({ scanned: 2, revertidas: 2, organizations: 1 });
-    expect(avisos.length).toBe(1);
-  });
-
-  it("corrida: a mensagem confirmou entre o SELECT e o UPDATE — a trava .eq('status','enviando') protege, não reverte", async () => {
-    const linhas: LinhaFalsa[] = [{ id: "prop-1", organization_id: "org-1", status: "enviando" }];
-    const { admin, avisos } = bancoFalso(linhas, () => {
-      linhas[0]!.status = "enviada"; // o ack chega ENTRE o SELECT e o UPDATE.
+  it("o servidor caiu antes de criar a mensagem: rascunho, dizendo que não saiu", async () => {
+    t.crm_proposals = [proposta({ message_id: null })];
+    expect(await rodar()).toEqual({ scanned: 1, revertidas: 1, confirmadas: 0, organizations: 1 });
+    expect(t.crm_proposals[0]).toMatchObject({
+      status: "rascunho", numero: 7, ultima_falha_envio: "O envio foi interrompido antes de a proposta sair. Envie de novo.",
     });
-
-    const result = await recuperarPropostasTravadas(admin, new Date(), "req-1");
-    expect(result).toEqual({ scanned: 1, revertidas: 0, organizations: 0 });
-    expect(avisos.length).toBe(0);
-    expect(linhas[0]!.status).toBe("enviada"); // continua enviada — não foi revertida.
   });
 
-  it("mensagem ainda 'queued' (sem credencial, o agent-engine reagenda): nao reverte, nao e' presa de verdade (I1)", async () => {
-    const linhas: LinhaFalsa[] = [{ id: "prop-1", organization_id: "org-1", status: "enviando", message_id: "msg-1" }];
-    const { admin, avisos } = bancoFalso(linhas, undefined, { "msg-1": "queued" });
-
-    const result = await recuperarPropostasTravadas(admin, new Date(), "req-1");
-    expect(result).toEqual({ scanned: 1, revertidas: 0, organizations: 0 });
-    expect(avisos.length).toBe(0);
-    expect(linhas[0]!.status).toBe("enviando"); // continua tentando — não é presa de verdade.
+  it("duas da mesma organização: UM aviso", async () => {
+    t.crm_proposals = [proposta({ message_id: null }), proposta({ id: "prop-2", message_id: null })];
+    expect(await rodar()).toEqual({ scanned: 2, revertidas: 2, confirmadas: 0, organizations: 1 });
+    expect(t.agent_inbox_items).toHaveLength(1);
   });
 
-  it("mensagem 'failed' de verdade: reverte normalmente", async () => {
-    const linhas: LinhaFalsa[] = [{ id: "prop-1", organization_id: "org-1", status: "enviando", message_id: "msg-1" }];
-    const { admin, avisos } = bancoFalso(linhas, undefined, { "msg-1": "failed" });
-
-    const result = await recuperarPropostasTravadas(admin, new Date(), "req-1");
-    expect(result).toEqual({ scanned: 1, revertidas: 1, organizations: 1 });
-    expect(avisos.length).toBe(1);
-    expect(linhas[0]!.status).toBe("rascunho");
+  it("⭐ presa antiga, segurada na fila: a mensagem vira falha e só então a proposta é liberada", async () => {
+    t.messages = [mensagem("queued", SEGURADA)];
+    expect(await rodar()).toMatchObject({ revertidas: 1, confirmadas: 0 });
+    expect(t.messages[0]).toMatchObject({ status: "failed", error_code: "proposal_not_sent" });
+    expect(t.crm_proposals![0]).toMatchObject({ status: "rascunho", ultima_falha_envio: DESCONECTADO });
   });
 
-  it("sem message_id (processo morreu antes de enviar): reverte normalmente", async () => {
-    const linhas: LinhaFalsa[] = [{ id: "prop-1", organization_id: "org-1", status: "enviando", message_id: null }];
-    const { admin } = bancoFalso(linhas);
+  it("⭐ segurada na fila que saiu antes da marca: não é mexida, e a proposta conclui como enviada", async () => {
+    t.messages = [mensagem("queued", SEGURADA)];
+    const r = await rodar({ antesDoUpdate: (tab) => { if (tab === "messages") t.messages![0]!.status = "sent"; } });
+    expect(r).toMatchObject({ revertidas: 0, confirmadas: 1 });
+    expect(t.messages[0]!.status).toBe("sent");
+    expect(t.crm_proposals![0]!.status).toBe("enviada");
+  });
 
-    const result = await recuperarPropostasTravadas(admin, new Date(), "req-1");
-    expect(result).toEqual({ scanned: 1, revertidas: 1, organizations: 1 });
+  it("⭐ 'queued' SEM motivo: a mensagem fica como está, e o texto manda conferir a conversa", async () => {
+    t.messages = [mensagem("queued")];
+    expect(await rodar()).toMatchObject({ revertidas: 1 });
+    expect(t.messages[0]!.status).toBe("queued");
+    expect(t.crm_proposals![0]!.ultima_falha_envio).toBe(SEM_CONFIRMACAO);
+  });
+
+  it("'sending': não mexe e espera a próxima rodada", async () => {
+    t.messages = [mensagem("sending")];
+    expect(await rodar()).toEqual({ scanned: 1, revertidas: 0, confirmadas: 0, organizations: 0 });
+    expect(t.crm_proposals![0]!.status).toBe("enviando");
+  });
+
+  it.each([["waha_timeout: 15000ms", SEM_CONFIRMACAO], ["número inválido", "número inválido"]])(
+    "'failed' com %s: rascunho com o motivo certo",
+    async (error_message, esperado) => {
+      t.messages = [mensagem("failed", { error_message })];
+      await rodar();
+      expect(t.crm_proposals![0]).toMatchObject({ status: "rascunho", ultima_falha_envio: esperado });
+    },
+  );
+
+  it.each(["sent", "delivered", "read"])("⭐ a mensagem está %s: conclui como a rota concluiria", async (status) => {
+    t.crm_proposals = [
+      proposta({ id: "prop-2", substitui_id: "prop-v1", message_id: "msg-1", destinatario_nome: null }),
+      proposta({ id: "prop-v1", status: "enviada", retorno_id: "ret-1" }),
+    ];
+    t.contacts = [{ id: "c-1", organization_id: "org-1", name: "Fulano", display_name: "Fulano" }];
+    t.messages = [mensagem(status)];
+    expect(await rodar()).toEqual({ scanned: 1, revertidas: 0, confirmadas: 1, organizations: 0 });
+    expect(t.crm_proposals[0]).toMatchObject({
+      status: "enviada", sent_at: ha(9), sent_by_user_id: "vendedor-1", destinatario_nome: "Fulano", retorno_id: "ret-1",
+    });
+    expect(t.crm_proposals[1]!.status).toBe("substituida");
+    expect(t.crm_lead_activities).toHaveLength(1);
+    expect(t.crm_lead_activities![0]).toMatchObject({ type: "proposal_sent", lead_id: "lead-1" });
+    expect(t.agent_inbox_items).toHaveLength(1);
+    expect(t.agent_inbox_items![0]).toMatchObject({ kind: "proposta_travada", severity: "warn", ref_id: "prop-2" });
+    expect(String(t.agent_inbox_items![0]!.body)).toContain("valor do negócio");
+  });
+
+  it("⭐ o cliente decidiu a versão anterior no meio: a decisão dele não é sobrescrita", async () => {
+    t.crm_proposals = [proposta({ substitui_id: "prop-v1" }), proposta({ id: "prop-v1", status: "aceita" })];
+    t.messages = [mensagem("sent")];
+    await rodar();
+    expect(t.crm_proposals.map((p) => p.status)).toEqual(["enviada", "aceita"]);
+  });
+
+  it("⭐ sem a mensagem gravada na proposta: acha a desta tentativa pela marca, e ignora a de uma tentativa anterior", async () => {
+    t.crm_proposals = [proposta({ message_id: null })];
+    t.messages = [mensagem("sent", { id: "velha", created_at: ha(60) })];
+    expect(await rodar()).toMatchObject({ revertidas: 1, confirmadas: 0 });
+
+    t.crm_proposals = [proposta({ message_id: null })];
+    t.messages.push(mensagem("sent", { id: "nova" }));
+    expect(await rodar()).toMatchObject({ revertidas: 0, confirmadas: 1 });
+    expect(t.crm_proposals[0]!.message_id).toBe("nova");
+  });
+
+  it("a mensagem de outra organização nunca decide", async () => {
+    t.crm_proposals = [proposta({ message_id: null })];
+    t.messages = [mensagem("sent", { organization_id: "org-2" })];
+    expect(await rodar()).toMatchObject({ confirmadas: 0, revertidas: 1 });
+  });
+
+  it.each(["sent", "failed"])("a rota concluiu no meio da rodada (mensagem %s): a trava não deixa mexer", async (status) => {
+    t.messages = [mensagem(status)];
+    const r = await rodar({ antesDoUpdate: (tab) => { if (tab === "crm_proposals") t.crm_proposals![0]!.status = "aceita"; } });
+    expect(r).toMatchObject({ revertidas: 0, confirmadas: 0 });
+    expect(t.crm_proposals![0]!.status).toBe("aceita");
+    expect(t.agent_inbox_items).toEqual([]);
+  });
+
+  it("não deu para ler a mensagem: aquela proposta não é mexida, e as outras seguem", async () => {
+    t.crm_proposals = [proposta({ message_id: "ruim" }), proposta({ id: "prop-2", message_id: null })];
+    expect(await rodar({ erroEm: (id) => id === "ruim" })).toMatchObject({ scanned: 2, revertidas: 1 });
+    expect(t.crm_proposals.map((p) => p.status)).toEqual(["enviando", "rascunho"]);
   });
 });
