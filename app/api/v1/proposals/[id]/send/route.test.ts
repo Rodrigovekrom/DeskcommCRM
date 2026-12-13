@@ -648,7 +648,7 @@ describe("POST /api/v1/proposals/[id]/send", () => {
       const mundo = montarMundoDeEnvio({
         papel: "agent",
         donoDoLead: USER_ID,
-        envioResultado: { id: "msg-1", status: "failed", error_message: "canal caiu" },
+        envioResultado: { id: "msg-1", status: "failed", error_message: "waha_400" },
       });
       await mundo.POST();
       expect(mundo.obterProposta(PROPOSTA_ID)?.status).toBe("rascunho");
@@ -751,12 +751,12 @@ describe("POST /api/v1/proposals/[id]/send", () => {
   it("WhatsApp falha: a proposta volta a rascunho retendo o numero, sem tocar o valor do negocio", async () => {
     const mundo = montarMundoDeEnvio({
       papel: "manager",
-      envioResultado: { id: "msg-1", status: "failed", error_message: "canal desconectado" },
+      envioResultado: { id: "msg-1", status: "failed", error_message: "waha_400" },
     });
     const res = await mundo.POST();
     expect(res.status).toBe(200);
     expect(mundo.propostaEnviada?.status).toBe("rascunho");
-    expect(mundo.propostaEnviada?.ultima_falha_envio).toBe("canal desconectado");
+    expect(mundo.propostaEnviada?.ultima_falha_envio).toBe("waha_400");
     expect(mundo.propostaEnviada?.numero).toBe(42); // retido, não devolvido
     expect(mundo.leadValueCentsDepois).toBeNull();
   });
@@ -815,6 +815,7 @@ describe("POST /api/v1/proposals/[id]/send", () => {
 
     it.each([
       ["'queued' sem motivo (a gravação do 'sent' falhou)", { id: "m", status: "queued", metadata: {} }],
+      ["o WhatsApp deu erro 500", { id: "m", status: "failed", error_message: "waha_500" }],
       ["o WhatsApp não respondeu a tempo", { id: "m", status: "failed", error_message: "waha_timeout: não respondeu em 15000ms (http://waha)" }],
     ])("%s: não diz que não saiu, não marca a mensagem e não avisa a gerência", async (_caso, envioResultado) => {
       const mundo = montarMundoDeEnvio({ papel: "agent", donoDoLead: USER_ID, envioResultado });
@@ -854,7 +855,7 @@ describe("POST /api/v1/proposals/[id]/send", () => {
       await mundo.POST();
       expect(mocks.sendMessageHandler.mock.calls[0]![2]).toMatchObject({ metadata: { proposal_id: PROPOSTA_ID } });
       const entrada = mundo.updatesCrmProposals.find((u) => (u.dados as { status?: string }).status === "enviando")!.dados;
-      expect(entrada).toMatchObject({ message_id: null, destinatario_nome: "Cliente", template_snapshot: { slug: "site_institucional" } });
+      expect(entrada).toMatchObject({ message_id: null, sent_by_user_id: USER_ID, destinatario_nome: "Cliente", template_snapshot: { slug: "site_institucional" } });
     });
   });
 
@@ -1168,7 +1169,7 @@ it("WhatsApp falha (branch de retorno a rascunho): o update daquele branch NÃO 
       template_slug: "site_institucional",
       briefing_json: { project: { name: "Site Catálogo" } },
     },
-    envioResultado: { id: "msg-1", status: "failed", error_message: "canal desconectado" },
+    envioResultado: { id: "msg-1", status: "failed", error_message: "waha_400" },
   });
   await mundo.POST();
   const updateDeFalha = mundo.updatesCrmProposals.find(

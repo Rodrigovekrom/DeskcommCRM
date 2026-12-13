@@ -122,10 +122,28 @@ describe("recuperarPropostasTravadas", () => {
     expect(t.crm_proposals![0]!.status).toBe("enviando");
   });
 
-  it.each([["waha_timeout: 15000ms", SEM_CONFIRMACAO], ["número inválido", "número inválido"]])(
-    "'failed' com %s: rascunho com o motivo certo",
-    async (error_message, esperado) => {
-      t.messages = [mensagem("failed", { error_message })];
+  const COMUM = "waha_send_failed";
+  it.each([
+    // pode ter saído: manda conferir a conversa
+    [COMUM, "waha_timeout: o WAHA não respondeu em 15000ms", SEM_CONFIRMACAO],
+    [COMUM, "waha_500", SEM_CONFIRMACAO],
+    [COMUM, "waha_408", SEM_CONFIRMACAO],
+    [COMUM, "fetch failed", SEM_CONFIRMACAO],
+    [COMUM, "zernio_send_failed: 502 Bad Gateway", SEM_CONFIRMACAO],
+    [COMUM, "meta_4001: código do canal, não é HTTP", SEM_CONFIRMACAO],
+    ["send_timeout", "A confirmação do canal não chegou.", SEM_CONFIRMACAO],
+    [null, null, SEM_CONFIRMACAO],
+    // com certeza não saiu: o motivo fica
+    [COMUM, "waha_400", "waha_400"],
+    [COMUM, "datafy_422: número inválido", "datafy_422: número inválido"],
+    [COMUM, "zernio_send_failed: 403 sem permissão", "zernio_send_failed: 403 sem permissão"],
+    ["missing_phone_number", "Contato sem telefone para envio WhatsApp.", "Contato sem telefone para envio WhatsApp."],
+    ["storage_sign_failed", "storage_sign_failed: timeout", "storage_sign_failed: timeout"],
+    ["proposal_not_sent", DESCONECTADO, DESCONECTADO],
+  ])(
+    "'failed' %s / %s: rascunho com o motivo certo",
+    async (error_code, error_message, esperado) => {
+      t.messages = [mensagem("failed", { error_code, error_message })];
       await rodar();
       expect(t.crm_proposals![0]).toMatchObject({ status: "rascunho", ultima_falha_envio: esperado });
     },
@@ -166,6 +184,13 @@ describe("recuperarPropostasTravadas", () => {
     t.messages.push(mensagem("sent", { id: "nova" }));
     expect(await rodar()).toMatchObject({ revertidas: 0, confirmadas: 1 });
     expect(t.crm_proposals[0]!.message_id).toBe("nova");
+  });
+
+  it("a mensagem sem remetente não apaga quem enviou, gravado na entrada", async () => {
+    t.crm_proposals = [proposta({ sent_by_user_id: "vendedor-1" })];
+    t.messages = [mensagem("sent", { sent_by_user_id: null })];
+    await rodar();
+    expect(t.crm_proposals[0]).toMatchObject({ status: "enviada", sent_by_user_id: "vendedor-1" });
   });
 
   it("a mensagem de outra organização nunca decide", async () => {

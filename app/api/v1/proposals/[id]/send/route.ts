@@ -282,7 +282,8 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
       status: "enviando", ultima_falha_envio: null,
       // CRM-599: a mensagem de uma tentativa anterior não vale para esta; e o que o cron precisa para concluir, se o
       // servidor cair no meio, já fica gravado.
-      message_id: null, destinatario_nome: destinatarioNome,
+      // Quem enviou também: é por ele que o Meu dia acha a proposta em envio ou devolvida.
+      message_id: null, sent_by_user_id: authz.user.id, destinatario_nome: destinatarioNome,
       template_snapshot: templateSnapshot, rendered_snapshot: renderedSnapshot,
     })
     .eq("organization_id", authz.org.orgId)

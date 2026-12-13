@@ -146,7 +146,7 @@ async function confirmar(
 ): Promise<boolean> {
   const campos: Record<string, unknown> = {
     sent_at: mensagem.sent_at ?? new Date().toISOString(),
-    sent_by_user_id: mensagem.sent_by_user_id ?? null,
+    ...(mensagem.sent_by_user_id ? { sent_by_user_id: mensagem.sent_by_user_id } : {}),
     message_id: mensagem.id,
   };
   if (!p.destinatario_nome && p.contact_id) {
