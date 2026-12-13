@@ -49,10 +49,11 @@ describe("ProposalEditorClient — desfecho do envio (D3)", () => {
     expect(screen.queryByText(/o último envio falhou/i)).not.toBeInTheDocument();
   });
 
-  it("mostra 'na fila do WhatsApp' quando enviando", async () => {
+  it("enviando: diz que está em andamento e que pode voltar a rascunho, sem prometer que sai sozinha (CRM-599)", async () => {
     responderProposta({ data: { ...PROPOSTA_BASE, status: "enviando", ultima_falha_envio: null } });
     render(<ProposalEditorClient id="p1" podeEditar={true} />);
-    await waitFor(() => expect(screen.getByText(/na fila do whatsapp/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/envio em andamento.*volta a rascunho com o motivo/i)).toBeInTheDocument());
+    expect(screen.queryByText(/sai assim que o canal conectar/i)).not.toBeInTheDocument();
   });
 
   it("item sem preço mostra 'A definir' no lugar do subtotal, nunca R$ 0,00", async () => {
