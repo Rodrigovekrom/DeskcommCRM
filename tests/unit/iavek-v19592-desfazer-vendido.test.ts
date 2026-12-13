@@ -40,6 +40,7 @@ const CARRO = "77777777-7777-4777-8777-777777777777";
 const VENDIDO = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const VENDIDO_2 = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const PERDIDO = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const COMPRA_FUTURA = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const ABERTA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const UPDATED_AT = "2026-11-15T12:00:00.000Z";
 const VENDIDO_EM = "2026-11-14T10:00:00.000Z";
@@ -48,6 +49,7 @@ const ETAPAS: Record<string, Record<string, unknown>> = {
   [VENDIDO]: { id: VENDIDO, pipeline_id: PIPELINE_ID, name: "Vendido", is_lost: false, is_won: true, is_compra_futura: false },
   [VENDIDO_2]: { id: VENDIDO_2, pipeline_id: PIPELINE_ID, name: "Entregue", is_lost: false, is_won: true, is_compra_futura: false },
   [PERDIDO]: { id: PERDIDO, pipeline_id: PIPELINE_ID, name: "Perdido", is_lost: true, is_won: false, is_compra_futura: false },
+  [COMPRA_FUTURA]: { id: COMPRA_FUTURA, pipeline_id: PIPELINE_ID, name: "Compra futura", is_lost: false, is_won: false, is_compra_futura: true },
   [ABERTA]: { id: ABERTA, pipeline_id: PIPELINE_ID, name: "Em negociação", is_lost: false, is_won: false, is_compra_futura: false },
 };
 
@@ -303,6 +305,47 @@ describe("v1.9.59.2: desfazer depois de vendido", () => {
       expect(estado.chamadas.some((c) => c.tabela === "catalog_products" || c.tabela === "crm_tasks")).toBe(false);
       const corpo = (await res.json()) as { data?: Record<string, unknown> };
       expect(corpo.data).not.toHaveProperty("carro_voltou");
+    }
+  });
+
+  it("⭐ CRM-492: Vendido → Compra futura SEM motivo: 422 com a frase do Vendido, nada é tocado", async () => {
+    const res = await mover({ stage_id: COMPRA_FUTURA, compra_futura_mes: "2027-03" });
+    expect(res.status).toBe(422);
+    const corpo = (await res.json()) as { error?: { code?: string; message?: string } };
+    expect(corpo.error?.code).toBe("motivo_da_reabertura_obrigatorio");
+    expect(corpo.error?.message).toBe("Escreva o motivo para tirar o lead do Vendido.");
+    expect(updatesDoLead(estado)).toHaveLength(0);
+    expect(updatesDoCarro(estado)).toHaveLength(0);
+  });
+
+  it("⭐ CRM-492: Vendido → Compra futura COM motivo: motivo e mês na mesma escrita, 72h intactas, carro no estoque", async () => {
+    const res = await mover({ stage_id: COMPRA_FUTURA, compra_futura_mes: "2027-03", motivo_reabertura: MOTIVO });
+    expect(res.status).toBe(200);
+    const ups = updatesDoLead(estado);
+    expect(ups).toHaveLength(1);
+    const patch = ups[0]!.payload!;
+    expect(patch.compra_futura_mes).toBe("2027-03-01");
+    expect(patch.source_metadata).toEqual({
+      ...(leadVendido().source_metadata as object),
+      motivo_reabertura: { texto: MOTIVO, em: expect.any(String) },
+    });
+    expect(estado.carro?.aviso_da_loja_em).toBeNull();
+    expect(updatesDoCarro(estado)).toHaveLength(1);
+    // não é reabertura: as tarefas canceladas pela venda seguem canceladas
+    expect(estado.tarefas).toEqual({ t1: "cancelled", t2: "pending" });
+    const corpo = (await res.json()) as { data?: Record<string, unknown> };
+    expect(corpo.data).toMatchObject({ carro_voltou: true });
+    expect(vi.mocked(audit).mock.calls[0]![0].metadata).toMatchObject({ vendido_para_compra_futura: true, carro_voltou: true });
+  });
+
+  it("CRM-492: do Perdido ou de etapa aberta para a Compra futura nada muda (sem motivo, sem carro)", async () => {
+    for (const [stage_id, status] of [[PERDIDO, "lost"], [ABERTA, "open"]]) {
+      estado.lead = { ...leadVendido(), stage_id, status };
+      estado.chamadas = [];
+      const res = await mover({ stage_id: COMPRA_FUTURA, compra_futura_mes: "2027-03" });
+      expect(res.status).toBe(200);
+      expect(updatesDoLead(estado)[0]!.payload).not.toHaveProperty("source_metadata");
+      expect(updatesDoCarro(estado)).toHaveLength(0);
     }
   });
 

@@ -50,7 +50,7 @@ describe("v1.9.59.2: a janela do motivo para sair do Perdido", () => {
     expect(quadro).toMatch(
       /\(lead\.status === "lost" \|\| lead\.status === "won"\) && !etapa\.is_lost && !etapa\.is_won\) \{\s*setReaberturaPendente\(args\)/,
     );
-    expect(quadro).toMatch(/onMotivoDaReabertura: setReaberturaPendente/);
+    expect(quadro).toMatch(/onMotivoDaReabertura: \(args\) => \{[^}]*setCompraFuturaPendente\(null\);\s*setReaberturaPendente\(args\);/);
     expect(quadro).toMatch(/motivoReabertura: motivo/);
     const hook = readFileSync("hooks/kanban/useMoveCard.ts", "utf8");
     expect(hook).toMatch(/motivo_reabertura: args\.motivoReabertura/);
