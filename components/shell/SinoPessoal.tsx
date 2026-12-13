@@ -148,6 +148,9 @@ export function fraseDaNotificacao(n: NotificacaoDoSino, t: (s: string) => strin
         return t("{n} carros saíram do estoque").replace("{n}", String(n.dados.quantidade ?? "—"));
       }
       return t("{carro} saiu do estoque").replace("{carro}", String(n.dados.carro_nome ?? t("Um carro")));
+    // ia.vek CRM-492 (0662): o vendedor desfez uma venda dele (só a gerência recebe).
+    case "venda_desfeita":
+      return troca("{who} desfez a venda de {lead}: {reason}");
     // ia.vek CRM-434 (0652): um gerente ou admin respondeu o cliente deste dono (sem o texto da mensagem).
     case "resposta_de_outro":
       return troca("{who} respondeu o seu cliente {lead}");

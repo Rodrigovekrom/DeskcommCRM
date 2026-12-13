@@ -43,6 +43,7 @@ import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import {
   decideMotivoDaPerda,
   recusaDeMotivoDaPerdaPeloBanco,
+  statusDaRecusaPeloBanco,
 } from "@/lib/leads/motivo-da-perda";
 import { motivosDaCategoria } from "@/lib/leads/motivos-de-perda-do-funil";
 import type { CreateLeadInput, UpdateLeadInput } from "@/lib/schemas";
@@ -252,11 +253,11 @@ function recusaDaGuardaDoBanco(
     );
   }
   // ia.vek v1.9.20 (0608): antes da régua geral do PT422, que falaria de responsável.
-  if (/^(venda_so_gerente|venda_data_invalida|agendado_sem_horario)/.test(erro?.message ?? "")) {
+  if (/^(venda_so_gerente|vendido_|venda_data_invalida|agendado_sem_horario)/.test(erro?.message ?? "")) {
     const recusa = recusaDeMotivoDaPerdaPeloBanco(erro, ctx.idioma);
     if (recusa) {
       return new ApiError(
-        recusa.codigo === "venda_so_gerente" ? 403 : 422,
+        statusDaRecusaPeloBanco(recusa.codigo),
         recusa.codigo,
         undefined,
         ctx.requestId,
@@ -1488,7 +1489,7 @@ export async function moveLeadHandler(
     const recusa = recusaDeMotivoDaPerdaPeloBanco(updErr, ctx.idioma);
     if (recusa) {
       throw new ApiError(
-        recusa.codigo === "vendedor_fora_da_coluna_da_ia" || recusa.codigo === "venda_so_gerente" ? 403 : 422,
+        statusDaRecusaPeloBanco(recusa.codigo),
         recusa.codigo,
         undefined,
         ctx.requestId,

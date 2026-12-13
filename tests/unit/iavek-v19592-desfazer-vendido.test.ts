@@ -210,6 +210,8 @@ describe("v1.9.59.2: desfazer depois de vendido", () => {
     const meta = patch.source_metadata as Record<string, unknown>;
     expect(meta).not.toHaveProperty("esteira_manter_ate");
     expect(meta.origem).toBe("anuncio");
+    // CRM-492 (0662): o motivo vai NA MESMA escrita — é por ele que o banco deixa o dono tirar do Vendido
+    expect(meta.motivo_reabertura).toEqual({ texto: MOTIVO, em: meta.esteira_inicio });
     expect(Date.parse(String(meta.esteira_inicio))).toBeGreaterThanOrEqual(antes - 1000);
     // valor, data e motivo da venda: a rota não escreve (o gatilho 0600 devolve o preço do estoque ao lead aberto)
     for (const campo of ["value_cents", "closed_at", "won_reason", "status"]) expect(patch).not.toHaveProperty(campo);
@@ -314,6 +316,7 @@ describe("v1.9.59.2: desfazer depois de vendido", () => {
     expect(res.status).toBe(200);
     const nota = vi.mocked(emitLeadActivity).mock.calls.map((c) => c[1]).find((c) => c.type === "note");
     expect(nota?.reason).toBe("Reabriu do Perdido: O cliente voltou");
+    expect(updatesDoLead(estado).at(-1)!.payload!.source_metadata).not.toHaveProperty("motivo_reabertura");
     expect(nota?.payload).toMatchObject({ de_status: "lost" });
     expect(estado.chamadas.some((c) => c.tabela === "catalog_products")).toBe(false);
     const corpo = (await res.json()) as { data?: Record<string, unknown> };

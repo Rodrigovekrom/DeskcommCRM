@@ -208,6 +208,9 @@ export function recusaDeMotivoDaPerdaPeloBanco(
     | "venda_incompleta"
     | "vendedor_fora_da_coluna_da_ia"
     | "venda_so_gerente"
+    | "vendido_so_dono_tira"
+    | "vendido_dono_so_gerente"
+    | "motivo_da_reabertura_obrigatorio"
     | "venda_data_invalida"
     | "iavek_agendado_sem_horario";
   mensagem: string;
@@ -238,6 +241,25 @@ export function recusaDeMotivoDaPerdaPeloBanco(
     return {
       codigo: "venda_so_gerente",
       mensagem: traduzir("Só gerente e admin corrigem o valor e a data da venda.", idiomaDaRecusa),
+    };
+  }
+  // ia.vek CRM-492 (0662): o dono tira do Vendido o lead dele, com motivo.
+  if (texto.startsWith("vendido_so_dono_tira")) {
+    return {
+      codigo: "vendido_so_dono_tira",
+      mensagem: traduzir("Só o responsável pelo lead ou um gerente tira do Vendido.", idiomaDaRecusa),
+    };
+  }
+  if (texto.startsWith("vendido_dono_so_gerente")) {
+    return {
+      codigo: "vendido_dono_so_gerente",
+      mensagem: traduzir("Só gerente e admin trocam o responsável de um lead vendido.", idiomaDaRecusa),
+    };
+  }
+  if (texto.startsWith("vendido_sem_motivo")) {
+    return {
+      codigo: "motivo_da_reabertura_obrigatorio",
+      mensagem: traduzir("Escreva o motivo para tirar o lead do Vendido.", idiomaDaRecusa),
     };
   }
   if (texto.startsWith("venda_data_invalida")) {
@@ -320,4 +342,15 @@ export function recusaDeMotivoForaDoVocabulario(input: {
     codigo: "lost_reason_invalid",
     mensagem: traduzir(MOTIVO_DA_PERDA_FORA_DO_VOCABULARIO, input.idioma ?? IDIOMA_PADRAO),
   };
+}
+
+/** ia.vek CRM-492: as recusas do banco que são de PERMISSÃO (403), e não de dado que falta (422). */
+const RECUSAS_DE_PERMISSAO: readonly string[] = [
+  "vendedor_fora_da_coluna_da_ia",
+  "venda_so_gerente",
+  "vendido_so_dono_tira",
+  "vendido_dono_so_gerente",
+];
+export function statusDaRecusaPeloBanco(codigo: string): 403 | 422 {
+  return RECUSAS_DE_PERMISSAO.includes(codigo) ? 403 : 422;
 }
