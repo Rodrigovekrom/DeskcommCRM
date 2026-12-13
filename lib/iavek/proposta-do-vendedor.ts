@@ -87,17 +87,25 @@ export async function exigirPropostaDoProprioLead(args: {
   });
 }
 
-/** A mesma régua, a partir do lead (criar proposta para um lead). */
+/**
+ * A mesma régua, a partir do lead (criar proposta para um lead).
+ *
+ * ia.vek CRM-440 (Lupa 195251): no ENVIO a rota passa também o contato da proposta, que é para quem o PDF vai. A RLS
+ * deixa um `agent` alterar `contact_id` e `lead_id` do rascunho direto pela API; sem esta conferência, o vendedor dono
+ * de um lead mandaria o documento ao cliente de outra pessoa. Lead sem contato também é recusado.
+ */
 export async function exigirLeadProprio(args: {
   db: SupabaseClient;
   orgId: string;
   leadId: string | null;
+  /** Só no envio: para quem a proposta vai. Ausente = a rota não manda nada a ninguém. */
+  contatoDaProposta?: string | null;
   userId: string;
   role: string;
   requestId: string;
   idioma?: Idioma;
 }): Promise<Response | null> {
-  const { db, orgId, leadId, userId, role, requestId, idioma } = args;
+  const { db, orgId, leadId, contatoDaProposta, userId, role, requestId, idioma } = args;
   if (aprovaProposta(role)) return null;
   const t = (s: string) => traduzir(s, idioma ?? "pt-BR");
   const recusa = () =>
@@ -107,10 +115,14 @@ export async function exigirLeadProprio(args: {
   if (!leadId) return recusa();
   const { data: lead, error } = await db
     .from("crm_leads")
-    .select("owner_user_id")
+    .select("owner_user_id, contact_id")
     .eq("organization_id", orgId)
     .eq("id", leadId)
     .maybeSingle();
   if (error) return fail("internal_error", error.message, 500, { requestId });
-  return lead?.owner_user_id === userId ? null : recusa();
+  if (lead?.owner_user_id !== userId) return recusa();
+  if (contatoDaProposta !== undefined && (!lead.contact_id || lead.contact_id !== contatoDaProposta)) {
+    return fail("forbidden", t("O cliente desta proposta não é o do lead. Peça ao gerente."), 403, { requestId });
+  }
+  return null;
 }
