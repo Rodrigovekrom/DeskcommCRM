@@ -52,6 +52,9 @@ vi.mock("@/lib/i18n/dicionario", () => ({ traduzir: mocks.traduzir }));
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 const ORG_ID = "22222222-2222-4222-8222-222222222222";
+const OUTRO_VENDEDOR = "33333333-3333-4333-8333-333333333333";
+const GERENTE = "55555555-5555-4555-8555-555555555551";
+const ADMIN = "55555555-5555-4555-8555-555555555552";
 const PROPOSTA_ID = "44444444-4444-4444-8444-444444444444";
 const LEAD_ID = "66666666-6666-4666-8666-666666666666";
 const CONTACT_ID = "77777777-7777-4777-8777-777777777777";
@@ -62,6 +65,8 @@ const ROLE_RANK: Record<string, number> = { viewer: 1, agent: 2, manager: 3, adm
 
 interface MundoOpts {
   papel?: keyof typeof ROLE_RANK;
+  /** CRM-440: o dono do lead da proposta. Default: outra pessoa. */
+  donoDoLead?: string | null;
   foraDaJanela?: boolean;
   limiteDiarioAtingido?: boolean;
   suporteReadOnly?: boolean;
@@ -164,7 +169,11 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
     };
   }
 
-  const lead = { id: LEAD_ID, contact_id: CONTACT_ID, value_cents: 100000 };
+  const lead = {
+    id: LEAD_ID, contact_id: CONTACT_ID, value_cents: 100000,
+    owner_user_id: opts.donoDoLead === undefined ? OUTRO_VENDEDOR : opts.donoDoLead,
+  };
+  const avisosDoSino: Array<Record<string, unknown>> = [];
   const contato = { id: CONTACT_ID, name: "Cliente", display_name: "Cliente", email: "cli@test.com", phone_number: "5511" };
   const conversa = {
     id: CONVERSA_ID,
@@ -193,7 +202,7 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
     const minRank = ROLE_RANK[minRole] ?? 0;
     return rank < minRank
       ? { ok: false, response: new Response(JSON.stringify({ error: { code: "forbidden_role" } }), { status: 403 }) }
-      : { ok: true, user: { id: USER_ID, idioma: "pt-BR" }, org: { orgId: ORG_ID } };
+      : { ok: true, user: { id: USER_ID, idioma: "pt-BR" }, org: { orgId: ORG_ID, role: papel } };
   });
 
   mocks.requireSupportWrite.mockResolvedValue(opts.suporteReadOnly ? new Response(JSON.stringify({ error: { code: "forbidden" } }), { status: 403 }) : null);
@@ -391,6 +400,33 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
           }),
         };
       }
+      // CRM-440: os avisos do sino (gerentes e admins ativos; quem envia também está na lista, para provar o filtro).
+      if (tabela === "user_organizations") {
+        return {
+          select: () => ({
+            eq: () => ({
+              is: () => ({
+                in: async (_c: string, papeis: string[]) => ({
+                  data: [
+                    { user_id: GERENTE, role: "manager" },
+                    { user_id: ADMIN, role: "admin" },
+                    { user_id: OUTRO_VENDEDOR, role: "agent" },
+                  ].filter((m) => papeis.includes(m.role)),
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (tabela === "notificacoes") {
+        return {
+          insert: async (linhas: Array<Record<string, unknown>>) => {
+            avisosDoSino.push(...linhas);
+            return { error: null };
+          },
+        };
+      }
       throw new Error(`Tabela desconhecida: ${tabela}`);
     },
   });
@@ -470,6 +506,7 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
   return {
     ordemDeChamadas,
     chamadasConversas,
+    avisosDoSino,
     get numeroFoiAlocado() { return numeroFoiAlocado; },
     get pdfFoiGerado() { return pdfFoiGerado; },
     get mensagemEnviada() { return mensagemEnviada; },
@@ -492,12 +529,112 @@ beforeEach(() => {
 });
 
 describe("POST /api/v1/proposals/[id]/send", () => {
-  it("papel agent: 403, nada é enviado, numero NAO alocado", async () => {
-    const mundo = montarMundoDeEnvio({ papel: "agent" });
+  it("papel viewer: 403, nada é enviado, numero NAO alocado", async () => {
+    const mundo = montarMundoDeEnvio({ papel: "viewer", donoDoLead: USER_ID });
     const res = await mundo.POST();
     expect(res.status).toBe(403);
     expect(mundo.mensagemEnviada).toBe(false);
     expect(mundo.numeroFoiAlocado).toBe(false);
+  });
+
+  // ia.vek CRM-440 (Rodrigo 17/11, "proposta: liberar").
+  describe("CRM-440: o vendedor envia direto ao cliente", () => {
+    it.each([
+      ["lead de outra pessoa", { donoDoLead: OUTRO_VENDEDOR }],
+      ["lead sem dono", { donoDoLead: null }],
+      ["proposta sem lead", { leadIdNulo: true }],
+    ])("%s: 403, nada é enviado, ninguém é avisado", async (_caso, opts) => {
+      const mundo = montarMundoDeEnvio({ papel: "agent", ...opts });
+      const res = await mundo.POST();
+      expect(res.status).toBe(403);
+      expect(mundo.mensagemEnviada).toBe(false);
+      expect(mundo.numeroFoiAlocado).toBe(false);
+      expect(mundo.avisosDoSino).toEqual([]);
+    });
+
+    it("no próprio lead: sai na hora e cada gerente e admin recebe 1 aviso", async () => {
+      const mundo = montarMundoDeEnvio({ papel: "agent", donoDoLead: USER_ID });
+      const res = await mundo.POST();
+      expect(res.status).toBe(200);
+      expect(mundo.propostaEnviada?.status).toBe("enviada");
+      expect(mundo.propostaEnviada?.sent_by_user_id).toBe(USER_ID);
+      expect(mundo.avisosDoSino.map((a) => a.user_id)).toEqual([GERENTE, ADMIN]);
+      for (const a of mundo.avisosDoSino) {
+        expect(a).toMatchObject({
+          organization_id: ORG_ID,
+          tipo: "proposta_enviada_pelo_vendedor",
+          lead_id: LEAD_ID,
+          ator_user_id: USER_ID,
+          dados: { proposta_id: PROPOSTA_ID },
+        });
+      }
+    });
+
+    it("na fila do WhatsApp: avisa igual e já grava quem enviou (o Meu dia acha a proposta por ele)", async () => {
+      const mundo = montarMundoDeEnvio({
+        papel: "agent",
+        donoDoLead: USER_ID,
+        envioResultado: { id: "msg-1", status: "queued" },
+      });
+      const res = await mundo.POST();
+      expect(res.status).toBe(200);
+      expect(mundo.obterProposta(PROPOSTA_ID)).toMatchObject({ status: "enviando", sent_by_user_id: USER_ID });
+      expect(mundo.avisosDoSino).toHaveLength(2);
+    });
+
+    it("o envio falhou: a proposta volta a rascunho e a gerência NÃO é avisada", async () => {
+      const mundo = montarMundoDeEnvio({
+        papel: "agent",
+        donoDoLead: USER_ID,
+        envioResultado: { id: "msg-1", status: "failed", error_message: "canal caiu" },
+      });
+      await mundo.POST();
+      expect(mundo.obterProposta(PROPOSTA_ID)?.status).toBe("rascunho");
+      expect(mundo.avisosDoSino).toEqual([]);
+    });
+
+    it("a que ainda aguardava aprovação: o próprio vendedor envia, e não recebe aviso de si mesmo", async () => {
+      const mundo = montarMundoDeEnvio({
+        papel: "agent",
+        donoDoLead: USER_ID,
+        propostaOriginal: { status: "aguardando_aprovacao", aprovacao_pedida_por: USER_ID },
+      });
+      const res = await mundo.POST();
+      expect(res.status).toBe(200);
+      expect(mundo.avisosDoSino.map((a) => a.tipo)).toEqual([
+        "proposta_enviada_pelo_vendedor",
+        "proposta_enviada_pelo_vendedor",
+      ]);
+    });
+
+    it("as travas do envio valem para ele também (item sem preço: 422)", async () => {
+      const mundo = montarMundoDeEnvio({
+        papel: "agent",
+        donoDoLead: USER_ID,
+        itemSemPreco: true,
+        propostaOriginal: { pricing_status: "missing" },
+      });
+      const res = await mundo.POST();
+      expect(res.status).toBe(422);
+      expect(mundo.mensagemEnviada).toBe(false);
+    });
+
+    it("gerente enviando lead de outra pessoa: sai como antes, sem o aviso novo", async () => {
+      const mundo = montarMundoDeEnvio({ papel: "manager" });
+      const res = await mundo.POST();
+      expect(res.status).toBe(200);
+      expect(mundo.avisosDoSino).toEqual([]);
+    });
+
+    it("gerente aprovando a que aguardava: quem pediu é avisado, como antes", async () => {
+      const mundo = montarMundoDeEnvio({
+        papel: "manager",
+        propostaOriginal: { status: "aguardando_aprovacao", aprovacao_pedida_por: OUTRO_VENDEDOR },
+      });
+      await mundo.POST();
+      expect(mundo.avisosDoSino).toHaveLength(1);
+      expect(mundo.avisosDoSino[0]).toMatchObject({ user_id: OUTRO_VENDEDOR, tipo: "proposta_aprovada" });
+    });
   });
 
   // Achado ao investigar "clico no PDF enviado e dá bad_gateway": o envio

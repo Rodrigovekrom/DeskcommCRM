@@ -413,3 +413,38 @@ describe("ProposalEditorClient — Enviar envia o que está NA TELA", () => {
     expect(post).not.toHaveBeenCalled();
   });
 });
+
+describe("ProposalEditorClient — CRM-440: o vendedor envia direto", () => {
+  beforeEach(() => {
+    get.mockReset();
+    vi.mocked(apiClient.patch).mockReset();
+    vi.mocked(apiClient.post).mockReset();
+  });
+
+  it("vendedor no rascunho: vê 'Enviar ao cliente' (e não 'Pedir aprovação'), com o recado do gerente", async () => {
+    rascunhoComItens([ITEM_DE_REFERENCIA]);
+    const post = vi.mocked(apiClient.post).mockResolvedValue({ data: {} } as never);
+    render(<ProposalEditorClient id="p1" podeEditar={true} aprova={false} podeDescartar={false} />);
+    const botao = await screen.findByRole("button", { name: "Enviar ao cliente" });
+    expect(screen.queryByText(/pedir aprovação/i)).not.toBeInTheDocument();
+    expect(screen.getByText("A proposta vai direto ao cliente. O gerente recebe um aviso.")).toBeInTheDocument();
+    fireEvent.click(botao);
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/proposals/p1/send", {}));
+  });
+
+  it("quem só olha não envia: o botão fica desligado", async () => {
+    rascunhoComItens([ITEM_DE_REFERENCIA]);
+    render(<ProposalEditorClient id="p1" podeEditar={false} aprova={false} podeDescartar={false} />);
+    expect(await screen.findByRole("button", { name: "Enviar ao cliente" })).toBeDisabled();
+  });
+
+  it("a que aguardava: o vendedor envia; aprovar e devolver seguem só com o gerente", async () => {
+    responderProposta({
+      data: { ...PROPOSTA_BASE, status: "aguardando_aprovacao", template_slug: "site_institucional" },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} aprova={false} podeDescartar={false} />);
+    expect(await screen.findByTestId("enviar-a-que-aguardava")).toBeEnabled();
+    expect(screen.queryByTestId("aprovar-e-enviar")).not.toBeInTheDocument();
+    expect(screen.queryByText("Devolver ao vendedor")).not.toBeInTheDocument();
+  });
+});

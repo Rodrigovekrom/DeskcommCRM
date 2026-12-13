@@ -88,8 +88,8 @@ export function LeadDossier({
   // esta é a primeira, no padrão já estabelecido do kanban.
   const user = useUser();
   const activeOrg = useActiveOrg();
-  // ia.vek v1.7.6: o vendedor/SDR cria a proposta do PRÓPRIO lead (e pede a
-  // aprovação do gerente); gerente e admin, de qualquer lead.
+  // ia.vek v1.7.6: o vendedor/SDR cria a proposta do PRÓPRIO lead (CRM-440: e
+  // envia direto ao cliente); gerente e admin, de qualquer lead.
   const ehDono =
     (lead as { owner_user_id?: string | null }).owner_user_id != null &&
     (lead as { owner_user_id?: string | null }).owner_user_id === user.id;

@@ -21,7 +21,8 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   // ia.vek v1.7.6: o vendedor prepara o documento da proposta do PRÓPRIO lead
   // (a rota PATCH /documento confere o dono); gerente e admin, de qualquer uma.
   const podeRevisar = roleAtLeast(activeOrg.role, "agent") && suporteLiberaEscrita;
-  // Gerente e admin aprovam (enviam); o vendedor pede aprovação. Descartar é do admin.
+  // CRM-440: quem edita envia (a rota confere que o lead é dele). Aprovar/devolver as que
+  // ainda aguardavam é do gerente e do admin. Descartar é do admin.
   const aprova = roleAtLeast(activeOrg.role, "manager") && suporteLiberaEscrita;
   const podeDescartar = roleAtLeast(activeOrg.role, "admin") && suporteLiberaEscrita;
 

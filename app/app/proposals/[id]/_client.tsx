@@ -143,7 +143,7 @@ export function ProposalEditorClient({
   id: string;
   podeEditar: boolean;
   podeRevisar?: boolean;
-  /** ia.vek v1.7.6: gerente/admin aprovam (enviam); o vendedor pede aprovação. */
+  /** ia.vek v1.7.6: gerente/admin aprovam ou devolvem as que aguardavam. CRM-440: enviar, todos que editam. */
   aprova?: boolean;
   /** ia.vek v1.7.6: descartar rascunho é só do admin. */
   podeDescartar?: boolean;
@@ -398,17 +398,6 @@ export function ProposalEditorClient({
     } finally {
       setSalvando(false);
     }
-  }
-
-  /** ia.vek v1.7.6: o vendedor pede a aprovação do gerente (grava antes, se mudou algo). */
-  async function pedirAprovacao() {
-    if (!proposta) return;
-    const sujo = ultimaGravacao.current !== null && ultimaGravacao.current !== assinaturaDoRascunho(proposta);
-    if (sujo) {
-      const salvou = await salvar();
-      if (!salvou) return;
-    }
-    await acaoDeAprovacao({ acao: "pedir" }, t("Não foi possível pedir a aprovação."));
   }
 
   /** ia.vek v1.7.6: o gerente devolve ao vendedor, com o motivo. */
@@ -774,26 +763,25 @@ export function ProposalEditorClient({
       )}
       {proposta.status === "rascunho" && (
         <div className="flex gap-2">
-          {aprova ? (
-            <Button onClick={enviar} disabled={salvando || !proposta.template_slug} className="flex-1">
-              {t("Enviar ao cliente")}
-            </Button>
-          ) : (
-            <Button
-              onClick={pedirAprovacao}
-              disabled={salvando || !proposta.template_slug || !podeEditar}
-              className="flex-1"
-              data-testid="pedir-aprovacao"
-            >
-              {t("Pedir aprovação do gerente")}
-            </Button>
-          )}
+          <Button
+            onClick={enviar}
+            disabled={salvando || !proposta.template_slug || !podeEditar}
+            className="flex-1"
+          >
+            {t("Enviar ao cliente")}
+          </Button>
           {podeDescartar && (
             <Button onClick={descartar} disabled={salvando} variant="outline">
               {t("Descartar rascunho")}
             </Button>
           )}
         </div>
+      )}
+      {/* ia.vek CRM-440: o vendedor envia direto; a gerência só é avisada. */}
+      {proposta.status === "rascunho" && podeEditar && !aprova && (
+        <p className="text-sm text-muted-foreground">
+          {t("A proposta vai direto ao cliente. O gerente recebe um aviso.")}
+        </p>
       )}
       {proposta.status === "aguardando_aprovacao" && (
         <div
@@ -803,8 +791,13 @@ export function ProposalEditorClient({
           <p>
             {aprova
               ? t("O vendedor pediu a sua aprovação. Confira e envie, ou devolva com o motivo.")
-              : t("Aguardando a aprovação do gerente. Você é avisado quando ela sair.")}
+              : t("Esta proposta não precisa mais de aprovação: você pode enviar direto ao cliente.")}
           </p>
+          {!aprova && podeEditar && (
+            <Button onClick={enviar} disabled={salvando} data-testid="enviar-a-que-aguardava">
+              {t("Enviar ao cliente")}
+            </Button>
+          )}
           {aprova && !devolvendo && (
             <div className="flex gap-2">
               <Button onClick={enviar} disabled={salvando} className="flex-1" data-testid="aprovar-e-enviar">

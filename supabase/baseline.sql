@@ -53979,7 +53979,9 @@ alter table public.notificacoes add constraint notificacoes_tipo_check check (ti
   'orientacao_da_loja',
   'novidade_da_versao',
   -- ia.vek CRM-434 (migration 0652): um gerente ou admin respondeu o cliente deste dono.
-  'resposta_de_outro'
+  'resposta_de_outro',
+  -- ia.vek CRM-440 (migration 0661): o vendedor enviou a proposta direto ao cliente; a gerência é avisada.
+  'proposta_enviada_pelo_vendedor'
 ));
 
 

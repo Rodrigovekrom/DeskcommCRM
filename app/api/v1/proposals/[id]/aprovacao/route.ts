@@ -6,7 +6,10 @@
  *   { "acao": "devolver", "motivo": "..." } gerente/admin: aguardando_aprovacao
  *                                           → rascunho, com o motivo visível.
  *
- * "Aprovar" é o envio de sempre (`POST /proposals/[id]/send`, gerente+), que
+ * CRM-440: a tela não oferece mais o "pedir" (o vendedor envia direto); ele fica
+ * para uma aba antiga aberta durante a troca de versão.
+ *
+ * "Aprovar" é o envio de sempre (`POST /proposals/[id]/send`), que
  * aceita a proposta aguardando. As transições são do servidor (service role,
  * como o envio), com `organization_id` filtrado à mão e a troca de status
  * condicionada ao status lido (duas pessoas clicando não fazem dois efeitos).
