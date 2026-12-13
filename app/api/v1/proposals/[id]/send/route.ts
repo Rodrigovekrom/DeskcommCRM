@@ -4,8 +4,13 @@ import { type NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
-import { AGUARDANDO_APROVACAO, podeSerEnviada } from "@/lib/iavek/proposta-do-vendedor";
-import { avisarQuemPediuAprovacao } from "@/lib/iavek/avisos-da-proposta";
+import {
+  AGUARDANDO_APROVACAO,
+  aprovaProposta,
+  exigirLeadProprio,
+  podeSerEnviada,
+} from "@/lib/iavek/proposta-do-vendedor";
+import { avisarGestoresDoEnvio, avisarQuemPediuAprovacao } from "@/lib/iavek/avisos-da-proposta";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
@@ -47,7 +52,8 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const authz = await requireRole("manager", { requestId, resource: "crm_proposals" });
+  // ia.vek CRM-440 (Rodrigo 17/11, "proposta: liberar"): o vendedor também envia, só no PRÓPRIO lead (abaixo).
+  const authz = await requireRole("agent", { requestId, resource: "crm_proposals" });
   if (!authz.ok) return authz.response;
   const desligada = await sePropostasDesligadas(authz.org.orgId, requestId);
   if (desligada) return desligada;
@@ -62,6 +68,16 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     .eq("id", id)
     .maybeSingle();
   if (!proposta) return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
+  const doLeadProprio = await exigirLeadProprio({
+    db: admin,
+    orgId: authz.org.orgId,
+    leadId: proposta.lead_id as string | null,
+    userId: authz.user.id,
+    role: authz.org.role,
+    requestId,
+    idioma: authz.user.idioma,
+  });
+  if (doLeadProprio) return doLeadProprio;
 
   // A chamada vale pelo efeito de validação: lança para qualquer status que
   // não seja `rascunho`, e o catch abaixo vira o 409 (o valor de retorno não
@@ -72,6 +88,26 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     return fail("proposal_context_stale", t("Esta proposta não pode ser enviada neste estado."), 409, { requestId });
   }
   const aguardavaAprovacao = proposta.status === AGUARDANDO_APROVACAO;
+  // Os avisos do sino depois que a proposta saiu (ou entrou na fila do WhatsApp).
+  const avisarDoEnvio = async () => {
+    // ia.vek v1.7.6: quem pediu a aprovação fica sabendo que ela saiu.
+    if (aguardavaAprovacao) {
+      await avisarQuemPediuAprovacao(admin, {
+        orgId: authz.org.orgId,
+        proposta: proposta as never,
+        atorId: authz.user.id,
+        tipo: "proposta_aprovada",
+      });
+    }
+    // ia.vek CRM-440: o vendedor enviou sem esperar; a gerência é avisada e corrige depois (nova versão), se precisar.
+    if (!aprovaProposta(authz.org.role)) {
+      await avisarGestoresDoEnvio(admin, {
+        orgId: authz.org.orgId,
+        proposta: proposta as never,
+        atorId: authz.user.id,
+      });
+    }
+  };
 
   const { data: itens } = await admin
     .from("crm_proposal_items")
@@ -299,18 +335,11 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   if (mensagem.status === "queued") {
     const { data: emFila } = await admin
       .from("crm_proposals")
-      .update({ pdf_path: pdfPath, message_id: mensagem.id })
+      // Quem enviou fica gravado já na fila: é por ele que o Meu dia do vendedor acha a proposta.
+      .update({ pdf_path: pdfPath, message_id: mensagem.id, sent_by_user_id: authz.user.id })
       .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id)
       .select("*").single();
-    // ia.vek v1.7.6: quem pediu a aprovação fica sabendo que ela saiu.
-    if (aguardavaAprovacao) {
-      await avisarQuemPediuAprovacao(admin, {
-        orgId: authz.org.orgId,
-        proposta: proposta as never,
-        atorId: authz.user.id,
-        tipo: "proposta_aprovada",
-      });
-    }
+    await avisarDoEnvio();
     return ok(emFila, { requestId });
   }
 
@@ -438,14 +467,6 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     metadata: { numero: numeroEAno.numero, ano: numeroEAno.ano },
   });
 
-  // ia.vek v1.7.6: quem pediu a aprovação fica sabendo que ela saiu.
-  if (aguardavaAprovacao) {
-    await avisarQuemPediuAprovacao(admin, {
-      orgId: authz.org.orgId,
-      proposta: proposta as never,
-      atorId: authz.user.id,
-      tipo: "proposta_aprovada",
-    });
-  }
+  await avisarDoEnvio();
   return ok(enviada, { requestId });
 }

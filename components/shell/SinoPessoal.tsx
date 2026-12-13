@@ -81,6 +81,9 @@ export function fraseDaNotificacao(n: NotificacaoDoSino, t: (s: string) => strin
       return troca("{who} aprovou e enviou a proposta de {lead}");
     case "proposta_devolvida":
       return troca("{who} devolveu a proposta de {lead}: {reason}");
+    // ia.vek CRM-440 (0661): o vendedor enviou direto ao cliente; a gerência só fica sabendo.
+    case "proposta_enviada_pelo_vendedor":
+      return troca("{who} enviou a proposta de {lead} ao cliente");
     case "pedido_de_agendamento":
       return troca("{who} pediu um agendamento para {lead}");
     case "pedido_de_agendamento_confirmado":

@@ -12,6 +12,7 @@ type Tipo =
   | "proposta_aguardando_aprovacao"
   | "proposta_aprovada"
   | "proposta_devolvida"
+  | "proposta_enviada_pelo_vendedor"
   | "pedido_de_agendamento"
   | "pedido_de_agendamento_confirmado"
   | "pedido_de_agendamento_recusado"
@@ -75,6 +76,30 @@ export async function avisarGestoresDaAprovacao(
       organization_id: args.orgId,
       user_id,
       tipo: "proposta_aguardando_aprovacao" as const,
+      lead_id: args.proposta.lead_id,
+      ator_user_id: args.atorId,
+      dados: { proposta_id: args.proposta.id },
+    })),
+  );
+}
+
+/**
+ * ia.vek CRM-440 (0661): o vendedor enviou a proposta direto ao cliente — avisa gerentes e admins, que corrigem
+ * depois se precisar. É só registro: nada fica esperando por eles.
+ */
+export async function avisarGestoresDoEnvio(
+  db: SupabaseClient,
+  args: { orgId: string; proposta: PropostaDoAviso; atorId: string },
+): Promise<void> {
+  const gestores = (await membrosComPapel(db, args.orgId, ["manager", "admin"])).filter(
+    (u) => u !== args.atorId,
+  );
+  await gravar(
+    db,
+    gestores.map((user_id) => ({
+      organization_id: args.orgId,
+      user_id,
+      tipo: "proposta_enviada_pelo_vendedor" as const,
       lead_id: args.proposta.lead_id,
       ator_user_id: args.atorId,
       dados: { proposta_id: args.proposta.id },

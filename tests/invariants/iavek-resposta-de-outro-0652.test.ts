@@ -329,7 +329,8 @@ describe("0652: o check do sino", () => {
       `select pg_get_constraintdef(oid) from pg_constraint where conname = 'notificacoes_tipo_check';`,
     );
     const tipos = [...def.matchAll(/'([^']+)'::text/g)].map((m) => m[1]!);
-    expect(tipos).toHaveLength(24);
+    // 24 na 0652; uma migration DEPOIS (a 0661, CRM-440) pode ter acrescentado outros.
+    expect(tipos.length).toBeGreaterThanOrEqual(24);
     for (const t of [
       "lead_passado",
       "aviso_da_loja",

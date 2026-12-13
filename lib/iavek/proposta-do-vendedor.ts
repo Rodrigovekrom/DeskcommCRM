@@ -4,10 +4,13 @@
  * Decisão do dono do produto (21/10/2026):
  *   · o vendedor (e o SDR) cria e prepara a proposta do PRÓPRIO lead — o lead
  *     em que ele é o dono (`crm_leads.owner_user_id`);
- *   · ela só vai ao cliente depois do OK do gerente ou do admin: o vendedor
- *     "pede aprovação", o gerente "aprova e envia" (o envio de sempre) ou
- *     "devolve" com motivo;
- *   · gerente e admin preparam e enviam direto, sem pedir a si mesmos.
+ *   · gerente e admin preparam e enviam a proposta de qualquer lead.
+ *
+ * CRM-440 (17/11/2026, "proposta: liberar"): o vendedor ENVIA direto ao cliente
+ * a proposta do próprio lead; a gerência recebe um aviso no sino e corrige
+ * depois. Antes disso ele só "pedia aprovação". O estado `aguardando_aprovacao`
+ * segue aceito para o que já estava esperando (e para uma aba antiga aberta): o
+ * gerente aprova ou devolve como antes, ou o próprio vendedor envia.
  *
  * As regras puras ficam aqui (testáveis sem banco); o acesso ao banco é de
  * `exigirPropostaDoProprioLead`, que as rotas chamam depois do `requireRole`.
@@ -21,7 +24,7 @@ import type { Idioma } from "@/lib/i18n/idiomas";
 
 export const AGUARDANDO_APROVACAO = "aguardando_aprovacao" as const;
 
-/** Gerente e admin aprovam (e preparam qualquer proposta). */
+/** Gerente e admin: mexem na proposta de qualquer lead, aprovam e devolvem as que aguardam. */
 export function aprovaProposta(role: string | null | undefined): boolean {
   return roleAtLeast(role, "manager");
 }
@@ -31,7 +34,7 @@ export function podePedirAprovacao(status: string): boolean {
   return status === "rascunho";
 }
 
-/** "Aprovar e enviar": o rascunho (gerente enviando direto) ou o que aguarda. */
+/** O que pode ir ao cliente: o rascunho ou o que ainda aguardava aprovação. */
 export function podeSerEnviada(status: string): boolean {
   return status === "rascunho" || status === AGUARDANDO_APROVACAO;
 }
@@ -98,7 +101,7 @@ export async function exigirLeadProprio(args: {
   if (aprovaProposta(role)) return null;
   const t = (s: string) => traduzir(s, idioma ?? "pt-BR");
   const recusa = () =>
-    fail("forbidden", t("Você só prepara proposta de lead seu. Peça ao gerente."), 403, {
+    fail("forbidden", t("Você só prepara e envia proposta de lead seu. Peça ao gerente."), 403, {
       requestId,
     });
   if (!leadId) return recusa();
