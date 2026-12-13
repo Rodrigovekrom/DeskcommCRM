@@ -63,16 +63,33 @@ export async function acharMensagemDoEnvio(
 
 const seguradaNaFila = (m: MensagemDaProposta) => m.status === "queued" && Boolean(m.metadata?.queued_reason);
 
+/**
+ * As falhas em que o PDF com certeza NÃO chegou (Lupa 202916): as nossas, antes de falar com o canal, e a recusa 4xx dele.
+ * Qualquer outra (5xx, conexão cortada, sem resposta, código desconhecido) pode ter acontecido DEPOIS de o PDF sair.
+ */
+const FALHAS_ANTES_DE_SAIR = new Set([
+  "storage_sign_failed",
+  "channel_archived",
+  "channel_disabled",
+  "missing_phone_number",
+  "pre_go_live",
+  "pre_go_live_indisponivel",
+  "proposal_not_sent",
+]);
+/** `waha_400`, `datafy_422: …`, `zernio_send_failed: 403 …`. O 408 é falta de resposta, não recusa. */
+const RECUSA_DO_CANAL = /^[a-z]+(?:_[a-z]+)*(?:_|: )4(?!08)\d\d(?!\d)/;
+
+const naoSaiuComCerteza = (m: MensagemDaProposta) =>
+  FALHAS_ANTES_DE_SAIR.has(m.error_code ?? "") || RECUSA_DO_CANAL.test(m.error_message ?? "");
+
 /** Só lê: o que o estado da mensagem diz. A segurada na fila é tratada em `resolverDesfecho`. */
 function ler(m: MensagemDaProposta): Desfecho {
   if (m.status === "sent" || m.status === "delivered" || m.status === "read") return { tipo: "enviada" };
   if (m.status === "queued") return { tipo: "rascunho", motivo: ENVIO_NAO_CONFIRMADO };
   if (m.status === "failed") {
-    // Sem resposta a tempo não é recusa: o PDF pode ter chegado. A falha do nosso arquivo acontece antes do WhatsApp.
-    const semResposta = m.error_code !== "storage_sign_failed" && /timeout/i.test(m.error_message ?? "");
     return {
       tipo: "rascunho",
-      motivo: semResposta ? ENVIO_NAO_CONFIRMADO : (m.error_message ?? "Falha desconhecida ao enviar."),
+      motivo: naoSaiuComCerteza(m) ? (m.error_message ?? "Falha desconhecida ao enviar.") : ENVIO_NAO_CONFIRMADO,
     };
   }
   return { tipo: "aguardar" };
