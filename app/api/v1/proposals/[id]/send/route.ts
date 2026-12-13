@@ -72,6 +72,7 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     db: admin,
     orgId: authz.org.orgId,
     leadId: proposta.lead_id as string | null,
+    contatoDaProposta: proposta.contact_id as string | null,
     userId: authz.user.id,
     role: authz.org.role,
     requestId,
@@ -84,10 +85,11 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   // é mais usado — só rascunho chega até aqui).
   // ia.vek v1.7.6: "aprovar e enviar" — além do rascunho (gerente enviando
   // direto), a proposta que o vendedor deixou aguardando aprovação.
-  if (!podeSerEnviada(String(proposta.status))) {
+  const statusLido = String(proposta.status);
+  if (!podeSerEnviada(statusLido)) {
     return fail("proposal_context_stale", t("Esta proposta não pode ser enviada neste estado."), 409, { requestId });
   }
-  const aguardavaAprovacao = proposta.status === AGUARDANDO_APROVACAO;
+  const aguardavaAprovacao = statusLido === AGUARDANDO_APROVACAO;
   // Os avisos do sino depois que a proposta saiu (ou entrou na fila do WhatsApp).
   const avisarDoEnvio = async () => {
     // ia.vek v1.7.6: quem pediu a aprovação fica sabendo que ela saiu.
@@ -238,14 +240,22 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     // número a cada tentativa e o UPDATE de alocarNumero (que exige
     // `numero is null`) nunca casaria, sempre lançando.
     numeroEAno = { numero: propostaAlvo.numero, ano: propostaAlvo.ano };
-    await admin.from("crm_proposals")
-      .update({ status: "enviando", ultima_falha_envio: null })
-      .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id);
   } else {
     numeroEAno = await alocarNumero(admin, { orgId: authz.org.orgId, propostaId: propostaAlvo.id });
-    await admin.from("crm_proposals")
-      .update({ status: "enviando", ultima_falha_envio: null })
-      .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id);
+  }
+  // ia.vek CRM-440 (Lupa 195251): só entra em `enviando` quem ainda acha o status que leu. Dois cliques juntos (ou o
+  // reenvio depois de uma falha, quando o número já existe) não mandam o mesmo PDF duas vezes ao cliente.
+  const { data: entrouEmEnvio, error: erroAoEntrar } = await admin
+    .from("crm_proposals")
+    .update({ status: "enviando", ultima_falha_envio: null })
+    .eq("organization_id", authz.org.orgId)
+    .eq("id", propostaAlvo.id)
+    .eq("status", statusLido)
+    .select("id")
+    .maybeSingle();
+  if (erroAoEntrar) return fail("internal_error", erroAoEntrar.message, 500, { requestId });
+  if (!entrouEmEnvio) {
+    return fail("proposal_context_stale", t("Esta proposta não pode ser enviada neste estado."), 409, { requestId });
   }
 
   const destinatarioNome = rotuloDoContato(contato, t);

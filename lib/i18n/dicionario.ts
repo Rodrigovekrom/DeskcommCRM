@@ -7763,6 +7763,7 @@ export const DICIONARIO: Traducoes = {
   "Recusar pedido": { es: "Rechazar solicitud" },
   "Tipo…": { es: "Tipo…" },
   "Tipo de atendimento": { es: "Tipo de atención" },
+  "O cliente desta proposta não é o do lead. Peça ao gerente.": { es: "El cliente de esta propuesta no es el del lead. Pide al gerente." },
   "Você só prepara e envia proposta de lead seu. Peça ao gerente.": { es: "Solo preparas y envías propuestas de tus propios leads. Pide al gerente." },
   "Só um rascunho pode ir para aprovação.": { es: "Solo un borrador puede ir a aprobación." },
   "Escolha e confirme o modelo da proposta antes de pedir aprovação.": { es: "Elige y confirma la plantilla de la propuesta antes de pedir aprobación." },

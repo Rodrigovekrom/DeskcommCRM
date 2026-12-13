@@ -67,6 +67,10 @@ interface MundoOpts {
   papel?: keyof typeof ROLE_RANK;
   /** CRM-440: o dono do lead da proposta. Default: outra pessoa. */
   donoDoLead?: string | null;
+  /** CRM-440 (Lupa): o contato do lead. Default: o mesmo da proposta. */
+  contatoDoLead?: string | null;
+  /** Outro clique entra em `enviando` enquanto este ainda prepara o envio. */
+  outroEnvioNoMeio?: boolean;
   foraDaJanela?: boolean;
   limiteDiarioAtingido?: boolean;
   suporteReadOnly?: boolean;
@@ -170,7 +174,7 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
   }
 
   const lead = {
-    id: LEAD_ID, contact_id: CONTACT_ID, value_cents: 100000,
+    id: LEAD_ID, contact_id: opts.contatoDoLead === undefined ? CONTACT_ID : opts.contatoDoLead, value_cents: 100000,
     owner_user_id: opts.donoDoLead === undefined ? OUTRO_VENDEDOR : opts.donoDoLead,
   };
   const avisosDoSino: Array<Record<string, unknown>> = [];
@@ -276,6 +280,14 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
                   single: async () => {
                     aplicar();
                     return { data: alvoId ? (propostasNoMock[alvoId] ?? null) : null, error: null };
+                  },
+                  // 0 linhas afetadas = `null`, como no PostgREST.
+                  maybeSingle: async () => {
+                    const linha = alvoId ? propostasNoMock[alvoId] : undefined;
+                    if (opts.outroEnvioNoMeio && linha) linha.status = "enviando";
+                    if (!linha || !bateFiltro(linha)) return { data: null, error: null };
+                    aplicar();
+                    return { data: { id: alvoId }, error: null };
                   },
                 };
               },
@@ -543,6 +555,8 @@ describe("POST /api/v1/proposals/[id]/send", () => {
       ["lead de outra pessoa", { donoDoLead: OUTRO_VENDEDOR }],
       ["lead sem dono", { donoDoLead: null }],
       ["proposta sem lead", { leadIdNulo: true }],
+      ["o contato da proposta não é o do lead", { donoDoLead: USER_ID, contatoDoLead: "contato-de-outra-pessoa" }],
+      ["lead próprio sem contato", { donoDoLead: USER_ID, contatoDoLead: null }],
     ])("%s: 403, nada é enviado, ninguém é avisado", async (_caso, opts) => {
       const mundo = montarMundoDeEnvio({ papel: "agent", ...opts });
       const res = await mundo.POST();
@@ -617,6 +631,26 @@ describe("POST /api/v1/proposals/[id]/send", () => {
       const res = await mundo.POST();
       expect(res.status).toBe(422);
       expect(mundo.mensagemEnviada).toBe(false);
+    });
+
+    it("gerente: o contato diferente do lead não trava o envio, como antes", async () => {
+      const mundo = montarMundoDeEnvio({ papel: "manager", contatoDoLead: "contato-de-outra-pessoa" });
+      expect((await mundo.POST()).status).toBe(200);
+      expect(mundo.mensagemEnviada).toBe(true);
+    });
+
+    it.each([
+      ["primeiro envio", {}],
+      ["reenvio depois de uma falha (o número já existe)", { numero: 42, ano: 2026 }],
+    ])("outro clique já entrou em envio, %s: 409, nada sai de novo e ninguém é avisado", async (_caso, propostaOriginal) => {
+      const mundo = montarMundoDeEnvio({ papel: "agent", donoDoLead: USER_ID, outroEnvioNoMeio: true, propostaOriginal });
+      const res = await mundo.POST();
+      expect(res.status).toBe(409);
+      expect(mundo.mensagemEnviada).toBe(false);
+      expect(mundo.pdfFoiGerado).toBe(false);
+      expect(mundo.avisosDoSino).toEqual([]);
+      // o envio que entrou primeiro não é desfeito por este
+      expect(mundo.obterProposta(PROPOSTA_ID)?.status).toBe("enviando");
     });
 
     it("gerente enviando lead de outra pessoa: sai como antes, sem o aviso novo", async () => {
