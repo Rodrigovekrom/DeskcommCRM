@@ -739,12 +739,12 @@ export function ProposalEditorClient({
 
       {proposta.status === "rascunho" && proposta.ultima_falha_envio && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {t("O último envio falhou")}: {proposta.ultima_falha_envio}
+          {t("O último envio falhou")}: {t(proposta.ultima_falha_envio)}
         </div>
       )}
       {proposta.status === "enviando" && (
         <div className="rounded-lg border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg">
-          {t("Na fila do WhatsApp — sai assim que o canal conectar.")}
+          {t("Envio em andamento. Se não se confirmar em alguns minutos, a proposta volta a rascunho com o motivo.")}
         </div>
       )}
       {/* C1 — o envio exige modelo confirmado: o botão desliga com o motivo
