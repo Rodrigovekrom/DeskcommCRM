@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
@@ -21,8 +21,27 @@ interface RespostaDosLeads {
 
 export const IDS_POR_PEDIDO = 100;
 
-export function useCamposQueFaltam(ids: string[], versao = "") {
+/**
+ * ia.vek CRM-531: um clique em Assumir mexe no lead mais de uma vez seguida (a conversa, o dono do cartão, o histórico), e
+ * cada hora nova refazia o MESMO pedido (medido: 2,6 a 3,5 por clique). A versão espera a rajada assentar e pede uma vez;
+ * trocar de lead vale na hora.
+ */
+export const ASSENTAR_MS = 1_500;
+
+function useVersaoAssentada(chave: string, versao: string): string {
+  const [assentada, setAssentada] = useState({ chave, versao });
+  if (assentada.chave !== chave) setAssentada({ chave, versao });
+  useEffect(() => {
+    if (assentada.chave !== chave || assentada.versao === versao) return;
+    const id = setTimeout(() => setAssentada({ chave, versao }), ASSENTAR_MS);
+    return () => clearTimeout(id);
+  }, [assentada, chave, versao]);
+  return assentada.chave === chave ? assentada.versao : versao;
+}
+
+export function useCamposQueFaltam(ids: string[], versaoDeAgora = "") {
   const chave = [...ids].sort().join(",");
+  const versao = useVersaoAssentada(chave, versaoDeAgora);
   return useQuery({
     // `versao` muda quando um lead do quadro muda (campo, tag, dono): o selo acompanha.
     queryKey: ["iavek", "obrigatorios", "leads", chave, versao],

@@ -87,9 +87,24 @@ function extFor(mime: string): string {
   return "bin";
 }
 
+/**
+ * ia.vek CRM-496: o provedor pediu calma (429). Espera o que ele disser (`Retry-After`), no máximo 8 s, e tenta de novo até
+ * 2 vezes na mesma passada: o texto chega a tempo de a IA responder. Se seguir recusando, o erro sobe como antes, e a fila
+ * de eventos tenta de novo em 2, 4, 8 e 16 min, com o áudio guardado.
+ */
+export const ESPERAS_DO_429_MS = [2_000, 5_000] as const;
+const TETO_DA_ESPERA_MS = 8_000;
+const dormir = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
+
+function esperaDo429(res: Response, padrao: number): number {
+  const s = Number(res.headers?.get("retry-after"));
+  return Number.isFinite(s) && s > 0 ? Math.min(s * 1000, TETO_DA_ESPERA_MS) : padrao;
+}
+
 export function apiTranscriptionProvider(
   creds: TranscriptionCreds,
   fetchImpl: typeof fetch = fetch,
+  esperar: (ms: number) => Promise<void> = dormir,
 ): TranscriptionProvider {
   const rawBase = (creds.baseUrl ?? DEFAULT_BASE).trim().replace(/\/+$/, "");
   const base = rawBase.replace(/\/v1$/, "");
@@ -104,11 +119,18 @@ export function apiTranscriptionProvider(
         `audio.${extFor(mime)}`,
       );
       for (const [campo, valor] of camposDeIdioma(model, creds.languages ?? [])) form.append(campo, valor);
-      const res = await fetchImpl(`${base}/v1/audio/transcriptions`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${creds.apiKey}` },
-        body: form,
-      });
+      const pedir = () =>
+        fetchImpl(`${base}/v1/audio/transcriptions`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${creds.apiKey}` },
+          body: form,
+        });
+      let res = await pedir();
+      for (const padrao of ESPERAS_DO_429_MS) {
+        if (res.status !== 429) break;
+        await esperar(esperaDo429(res, padrao));
+        res = await pedir();
+      }
       if (!res.ok) throw new Error(`transcription_${res.status}`);
       const json = (await res.json()) as { text?: string };
       return json.text ?? "";
