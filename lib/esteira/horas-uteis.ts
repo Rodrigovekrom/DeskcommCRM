@@ -169,3 +169,24 @@ export function dentroDoExpediente(instante: Date, h: HorarioComercial = HORARIO
 export function fimDoExpediente(instante: Date, h: HorarioComercial = HORARIO_PADRAO): Date | null {
   return janelaDoDia(instante, h)?.fim ?? null;
 }
+
+/**
+ * ia.vek CRM-560: o instante MAIS RECENTE que já tem `minutos` úteis de idade em `agora`: tudo o que começou até ele esperou
+ * o prazo inteiro. A mensagem que chegou com a loja fechada começa a contar na abertura. Null: não há tanto expediente
+ * assim nos últimos dias (loja sem horário).
+ */
+export function instanteHaMinutosUteis(agora: Date, minutos: number, h: HorarioComercial = HORARIO_PADRAO): Date | null {
+  let restante = minutos * MIN;
+  let cursor = agora;
+  for (let i = 0; i <= TETO_DE_DIAS; i += 1) {
+    const j = janelaDoDia(cursor, h);
+    if (j && cursor > j.inicio) {
+      const ate = Math.min(cursor.getTime(), j.fim.getTime());
+      const disponivel = ate - j.inicio.getTime();
+      if (restante <= disponivel) return new Date(ate - restante);
+      restante -= disponivel;
+    }
+    cursor = new Date(inicioDoDiaLocal(cursor, h.fuso).getTime() - 1);
+  }
+  return null;
+}

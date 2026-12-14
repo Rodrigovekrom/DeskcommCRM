@@ -294,6 +294,8 @@ export const AUDIT_ACTIONS = [
   "esteira.ligacao_registrada",
   "esteira.relatorio_semanal_enviado",
   "task.overdue_announced",
+  // ia.vek CRM-560: a rodada que avisou alguém de cliente esperando (só contagens).
+  "iavek.cliente_esperando_avisado",
   "aviso_grupo.config_changed",
   // ia.vek v1.2: a organização dona do estoque do Altimus.
   "estoque_altimus.config_changed",

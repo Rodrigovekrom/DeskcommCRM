@@ -26,9 +26,10 @@ const OBJETOS = `select
   + (select count(*) from pg_trigger t where not t.tgisinternal and t.tgname = 'trg_iavek_avisa_resposta_de_outro');`;
 
 describe("0652: a volta", () => {
-  it("controle: antes, a função e o gatilho existem e o check tem 24 tipos", () => {
+  it("controle: antes, a função e o gatilho existem e o check tem os 24 tipos (ou mais)", () => {
     expect(numero(OBJETOS)).toBe(2);
-    expect(tipos()).toHaveLength(24);
+    // 24 na 0652; uma migration DEPOIS (a 0663, CRM-560) acrescenta outros.
+    expect(tipos().length).toBeGreaterThanOrEqual(24);
     expect(tipos()).toContain("resposta_de_outro");
   });
 

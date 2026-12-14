@@ -148,6 +148,16 @@ export function fraseDaNotificacao(n: NotificacaoDoSino, t: (s: string) => strin
     // ia.vek CRM-434 (0652): um gerente ou admin respondeu o cliente deste dono (sem o texto da mensagem).
     case "resposta_de_outro":
       return troca("{who} respondeu o seu cliente {lead}");
+    // ia.vek CRM-560 (0663): o cliente espera resposta. Ao responsável aos 5 min; à gerência aos 15 (ou já aos 5, sem responsável).
+    case "cliente_esperando": {
+      const minutos = String(n.dados.minutos ?? "—");
+      if (n.dados.para !== "gerencia") return troca("{lead} espera a sua resposta há mais de {min} min").replace("{min}", minutos);
+      return troca(
+        n.dados.sem_responsavel === true
+          ? "{lead} espera resposta há mais de {min} min e está sem responsável"
+          : "{lead} espera resposta há mais de {min} min",
+      ).replace("{min}", minutos);
+    }
     // ia.vek CRM-439 (0651): a orientação da gerência e a novidade da versão (o texto mora no comunicado).
     case "orientacao_da_loja":
       return t("Orientação da loja: {titulo}").replace("{titulo}", String(n.dados.titulo ?? "—"));

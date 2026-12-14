@@ -64,6 +64,8 @@ CRONS="
 * * * * *|25|api/v1/cron/routing-worker
 */5 * * * *|25|api/v1/cron/recover-stuck-messages
 * * * * *|25|api/v1/cron/proposta-travada
+# ia.vek CRM-560: o cliente esperando resposta (5 min o responsável, 15 min a gerência). Só loja que ligou.
+* * * * *|25|api/v1/cron/cliente-esperando
 * * * * *|45|api/v1/cron/webhook-replay
 */5 * * * *|25|api/v1/cron/storage-redaction?limit=50
 */5 * * * *|25|api/v1/cron/snooze-watcher

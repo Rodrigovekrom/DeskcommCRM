@@ -9175,5 +9175,8 @@
   "Corrigir valor e data da venda": "Correct sale value and date",
   "Este lead não está vendido.": "This lead is not sold.",
   "Falha ao corrigir a venda.": "Could not correct the sale.",
-  "Ok": "Ok"
+  "Ok": "Ok",
+  "{lead} espera a sua resposta há mais de {min} min": "{lead} has been waiting for your reply for over {min} min",
+  "{lead} espera resposta há mais de {min} min": "{lead} has been waiting for a reply for over {min} min",
+  "{lead} espera resposta há mais de {min} min e está sem responsável": "{lead} has been waiting for a reply for over {min} min and has no one assigned"
 }
