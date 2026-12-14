@@ -381,7 +381,9 @@ export function KanbanBoard({
   }, [data]);
   // ia.vek v1.9.19: um link do Meu dia ou do dossiê chega aqui com ?abrir=<lead>. CRM-548: o endereço FICA enquanto a
   // conversa está aberta, então recarregar a página devolve a mesma conversa.
-  const leadsDoQuadro = data?.leads;
+  // Procura no funil INTEIRO, não só nos cartões à vista: em "Não respondidos" o cartão sai da tela assim que a pessoa
+  // responde, e nem recarregar nem responder podem tirar a conversa dela (achado no canário, 14/12).
+  const leadsDoQuadro = leadsDosTotais ?? data?.leads;
   useEffect(() => {
     if (!leadsDoQuadro) return;
     const alvo = new URL(window.location.href).searchParams.get("abrir");
@@ -566,7 +568,7 @@ export function KanbanBoard({
   }
 
   const leadDaConversa = conversaDoLeadId
-    ? (data.leads.find((l) => l.id === conversaDoLeadId) ?? null)
+    ? ((leadsDoQuadro ?? data.leads).find((l) => l.id === conversaDoLeadId) ?? null)
     : null;
 
   return (

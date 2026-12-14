@@ -140,6 +140,38 @@ describe("CRM-548: a conversa aberta fica no endereço", () => {
   });
 });
 
+describe("CRM-592: o cartão saiu do filtro 'Não respondidos' do quadro", () => {
+  // O Pipeline entrega ao quadro só os cartões à vista, e o funil inteiro em `leadsDosTotais`.
+  const comFiltro = (aVista: string[], funil: string[]) => (
+    <QueryClientProvider client={qc}>
+      <KanbanBoard pipelineId="p-1" stages={quadro().stages} leads={quadro(aVista).leads} leadsDosTotais={quadro(funil).leads} />
+    </QueryClientProvider>
+  );
+
+  it("recarregar com ?abrir= de uma conversa já respondida devolve a conversa", async () => {
+    window.history.replaceState(null, "", "/app/pipeline?abrir=l-1");
+    render(comFiltro([], ["l-1"]));
+    await screen.findByTestId("fio");
+    expect(noEndereco()).toBe("l-1");
+  });
+
+  it("responder tira o cartão da vista, e a janela continua aberta", async () => {
+    const { rerender } = render(comFiltro(["l-1"], ["l-1"]));
+    fireEvent.click(screen.getByText("abrir cartão"));
+    await screen.findByTestId("fio");
+    rerender(comFiltro([], ["l-1"]));
+    expect(screen.getByTestId("fio")).toBeTruthy();
+  });
+
+  it("o lead que saiu do funil da pessoa fecha a janela", async () => {
+    const { rerender } = render(comFiltro(["l-1"], ["l-1"]));
+    fireEvent.click(screen.getByText("abrir cartão"));
+    await screen.findByTestId("fio");
+    rerender(comFiltro([], []));
+    expect(screen.queryByTestId("conversa-no-quadro")).toBeNull();
+  });
+});
+
 describe("CRM-592: a conversa que deixou de ser da pessoa", () => {
   it("no quadro, depois do 404 ela sai da tela, mesmo com o dado antigo guardado", async () => {
     montar();
