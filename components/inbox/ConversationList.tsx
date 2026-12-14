@@ -31,6 +31,8 @@ interface Props {
   onSelect: (id: string) => void;
   /** Desliga os filtros auxiliares. Sem ele, o vazio por filtro nao oferece o botao. */
   onLimparFiltros?: () => void;
+  /** ia.vek CRM-550: sai de "Não respondidas" quando não sobra nenhuma. */
+  onVerTodas?: () => void;
   /** Notifies parent when the visible list changes (used by keyboard nav). */
   onVisibleChange?: (ids: string[]) => void;
 }
@@ -42,6 +44,7 @@ export function ConversationList({
   onSelect,
   onVisibleChange,
   onLimparFiltros,
+  onVerTodas,
 }: Props) {
   const t = useT();
   // Só mostra POR ONDE a conversa entrou quando há mais de um número. Com um
@@ -157,6 +160,19 @@ export function ConversationList({
   // mensagens vao aparecer. Este e o unico caso que ainda sai por `return`
   // precoce, porque aqui nao ha pagina seguinte a alcancar.
   const filtrosAtivos = filtrosAuxiliaresAtivos(filters);
+  // ia.vek CRM-550: vazio porque está tudo respondido não é caixa vazia, e a saída é ver todas.
+  if (items.length === 0 && filtrosAtivos.length === 0 && filters.sem_resposta) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-text-muted">
+        <p>{t("Nenhuma conversa esperando resposta.")}</p>
+        {onVerTodas && (
+          <Button size="sm" variant="outline" onClick={onVerTodas}>
+            {t("Ver todas")}
+          </Button>
+        )}
+      </div>
+    );
+  }
   if (items.length === 0 && filtrosAtivos.length === 0) {
     return (
       <div className="flex h-full items-center justify-center p-6">

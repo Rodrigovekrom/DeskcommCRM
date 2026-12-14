@@ -34,6 +34,14 @@ import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useContactTagVocabulary } from "@/hooks/contacts/useContactTagVocabulary";
 import { useConversationTagVocabulary } from "@/hooks/inbox/useConversationTags";
 import { useConversationCounts } from "@/hooks/inbox/useConversationCounts";
+import { conversasSimples, filtraHumanosOuIa } from "@/lib/iavek/funcoes";
+import {
+  abaTemFiltrosDeConversas,
+  filtroDaEscolha,
+  type EscolhaDeConversas,
+  type MostrarConversas,
+  type QuemAtende,
+} from "@/lib/inbox/filtros-de-conversas";
 import type { Role, VisibilityMode } from "@/lib/auth/types";
 
 export type InboxTab = "unassigned" | "mine" | "all" | "closed" | "archived" | "ai";
@@ -89,9 +97,62 @@ export interface InboxFiltersValue {
 interface Props {
   value: InboxFiltersValue;
   onChange: (next: InboxFiltersValue) => void;
+  /** ia.vek CRM-550: os filtros de Conversas. Ausente (o Espaço da IA), a tela fica só com as abas. */
+  escolha?: EscolhaDeConversas;
+  onEscolha?: (nova: EscolhaDeConversas) => void;
 }
 
-export function InboxFilters({ value, onChange }: Props) {
+const MOSTRAR: { valor: MostrarConversas; rotulo: string }[] = [
+  { valor: "nao_respondidas", rotulo: "Não respondidas" },
+  { valor: "todas", rotulo: "Todas" },
+];
+const QUEM: { valor: QuemAtende; rotulo: string }[] = [
+  { valor: "todas", rotulo: "Todas" },
+  { valor: "humanos", rotulo: "Humanos atendendo" },
+  { valor: "ia", rotulo: "IA atendendo" },
+];
+
+function GrupoDeEscolha<V extends string>({
+  rotulo,
+  opcoes,
+  valor,
+  total,
+  onEscolher,
+}: {
+  rotulo: string;
+  opcoes: readonly { valor: V; rotulo: string }[];
+  valor: V;
+  /** Quantas a opção escolhida mostra; só para quem não tem as abas, onde o número já aparece. */
+  total?: number;
+  onEscolher: (v: V) => void;
+}) {
+  const t = useT();
+  return (
+    <div role="group" aria-label={rotulo} className="flex gap-1 rounded-full bg-surface-elevated p-0.5">
+      {opcoes.map((o) => {
+        const ativo = o.valor === valor;
+        return (
+          <button
+            key={o.valor}
+            type="button"
+            aria-pressed={ativo}
+            onClick={() => onEscolher(o.valor)}
+            className={cn(
+              "min-h-8 flex-1 rounded-full px-2 text-xs font-medium transition-colors",
+              "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+              ativo ? "bg-background text-text shadow-sm" : "text-text-muted hover:text-text",
+            )}
+          >
+            {t(o.rotulo)}
+            {ativo && typeof total === "number" && <span className="ml-1 tabular-nums text-text-subtle">{total}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function InboxFilters({ value, onChange, escolha, onEscolha }: Props) {
   const t = useT();
   const [searchInput, setSearchInput] = useState(value.search);
   const tabsListRef = useRef<HTMLDivElement>(null);
@@ -193,8 +254,12 @@ export function InboxFilters({ value, onChange }: Props) {
     tag: etiquetas,
     tagMode: value.tagMode,
     channel_session_id: value.channel_session_id,
+    ...(escolha ? filtroDaEscolha(escolha, filtraHumanosOuIa(activeOrg?.interface_settings?.funcao)) : {}),
   });
 
+  // ia.vek CRM-550: vendedor e SDR usam Conversas só com os filtros simples, sem as abas técnicas.
+  const semAbas = escolha !== undefined && conversasSimples(activeOrg?.interface_settings?.funcao);
+  const mostraQuem = filtraHumanosOuIa(activeOrg?.interface_settings?.funcao);
   const tabs = activeOrg
     ? visibleInboxTabs(activeOrg.role, activeOrg.visibility_mode)
     : INBOX_TABS.map((t) => t.value);
@@ -537,7 +602,7 @@ export function InboxFilters({ value, onChange }: Props) {
 
       {/* As setas aparecem só quando há abas fora da área visível; a faixa e o
           sublinhado continuam com a altura compacta do Inbox. */}
-      <Tabs
+      {!semAbas && <Tabs
         value={value.tab}
         onValueChange={(v) => onChange({ ...value, tab: v as InboxTab })}
         className="px-3"
@@ -590,7 +655,26 @@ export function InboxFilters({ value, onChange }: Props) {
             <span className="w-4 shrink-0" aria-hidden />
           )}
         </div>
-      </Tabs>
+      </Tabs>}
+      {escolha && onEscolha && abaTemFiltrosDeConversas(value.tab) && (
+        <div className="space-y-1.5 px-3 py-2">
+          <GrupoDeEscolha
+            rotulo={t("Quais conversas mostrar")}
+            opcoes={MOSTRAR}
+            valor={escolha.mostrar}
+            total={semAbas ? counts?.all : undefined}
+            onEscolher={(mostrar) => onEscolha({ ...escolha, mostrar })}
+          />
+          {mostraQuem && (
+            <GrupoDeEscolha
+              rotulo={t("Quem está atendendo")}
+              opcoes={QUEM}
+              valor={escolha.quem}
+              onEscolher={(quem) => onEscolha({ ...escolha, quem })}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }

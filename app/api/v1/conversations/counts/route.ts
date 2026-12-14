@@ -17,7 +17,7 @@ import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { CONVERSATION_TERMINAL_STATUSES } from "@/lib/schemas";
 import { orgTemAutomatico } from "@/lib/ai/agents/org-tem-automatico";
-import { comandosDaFila } from "@/lib/inbox/comando-da-conversa";
+import { COMANDOS_DO_BANCO, comandosDaFila, type ComandoDoBanco } from "@/lib/inbox/comando-da-conversa";
 import { aplicarMarcadores, modoDeEtiqueta } from "@/lib/inbox/marcador-da-conversa";
 import { createClient } from "@/lib/supabase/server";
 import { idsDeContatosPessoais } from "../_handler";
@@ -68,6 +68,17 @@ export function filtrosAuxiliaresDaContagem(
 /** Verdadeiro quando a contagem deve pedir só as não lidas. */
 export function contagemSoNaoLidas(sp: URLSearchParams): boolean {
   return sp.get("unread") === "true";
+}
+
+/**
+ * ia.vek CRM-550: os filtros de Conversas ("Não respondidas" e Humanos × IA). Valem SÓ nas visões Minhas e Todas, na
+ * lista (`abaTemFiltrosDeConversas`) e aqui; as outras abas já dizem, no próprio nome, qual conversa mostram.
+ */
+export function filtrosDeConversasDaContagem(sp: URLSearchParams): { semResposta: boolean; comando: ComandoDoBanco[] } {
+  return {
+    semResposta: sp.get("sem_resposta") === "true",
+    comando: COMANDOS_DO_BANCO.filter((c) => (sp.get("comando") ?? "").split(",").includes(c)),
+  };
 }
 
 export async function GET(req: NextRequest): Promise<Response> {
@@ -132,6 +143,14 @@ export async function GET(req: NextRequest): Promise<Response> {
     return q;
   };
 
+  const deConversas = filtrosDeConversasDaContagem(sp);
+  const comFiltrosDeConversas = () => {
+    let q = countExact();
+    if (deConversas.semResposta) q = q.eq("aguardando_resposta", true);
+    if (deConversas.comando.length > 0) q = q.in("comando_da_conversa", deConversas.comando);
+    return q;
+  };
+
   // Espelha tabToFilter (InboxLayout): unassigned = fila aberta sem dono;
   // mine = atribuídas a mim e ainda ABERTAS; all = tudo que o usuário VÊ.
   //
@@ -158,10 +177,10 @@ export async function GET(req: NextRequest): Promise<Response> {
     // A aba "Automático". Antes ela pedia `status='ai_handling'`, escrito por UM
     // caminho só em produção — por isso vivia quase vazia.
     countExact().eq("comando_da_conversa", "automatico"),
-    countExact()
+    comFiltrosDeConversas()
       .eq("assigned_to_user_id", user.id)
       .not("status", "in", `(${CONVERSATION_TERMINAL_STATUSES.join(",")})`),
-    countExact(),
+    comFiltrosDeConversas(),
     // A aba "Fechadas" existia SEM número nenhum. Num inbox antigo, é o número
     // que diz o tamanho do arquivo — e a sua ausência fazia a aba parecer um
     // lugar vazio. Mesma fábrica: herda organização e filtros.

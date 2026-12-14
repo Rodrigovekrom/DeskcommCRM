@@ -5,6 +5,7 @@ import {
   type ModoDeEtiqueta,
   marcadoresEscolhidos,
 } from "@/lib/inbox/marcador-da-conversa";
+import type { ComandoDoBanco } from "@/lib/inbox/comando-da-conversa";
 import { useDepoisDoQuadro } from "@/lib/iavek/vez-do-quadro";
 
 export interface ConversationCounts {
@@ -41,6 +42,9 @@ export interface FiltrosDaContagem {
   /** E ou OU entre as etiquetas escolhidas (#1274). `e` é o padrão. */
   tagMode?: ModoDeEtiqueta;
   channel_session_id?: string;
+  /** ia.vek CRM-550: os dois filtros de Conversas; a rota os aplica só em Minhas e Todas, como a lista. */
+  sem_resposta?: boolean;
+  comando?: readonly ComandoDoBanco[];
 }
 
 /**
@@ -61,6 +65,8 @@ export function useConversationCounts(
   // URL sem mudar o sentido do filtro.
   if (filtros.tagMode === "ou") qs.set("modo", "ou");
   if (filtros.channel_session_id) qs.set("channel_session_id", filtros.channel_session_id);
+  if (filtros.sem_resposta) qs.set("sem_resposta", "true");
+  if (filtros.comando?.length) qs.set("comando", filtros.comando.join(","));
   const sufixo = qs.toString();
 
   const depoisDoQuadro = useDepoisDoQuadro(); // v1.9.26: espera o board na tela de quadro

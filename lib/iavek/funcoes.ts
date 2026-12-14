@@ -73,12 +73,14 @@ export const DESTINOS_DA_FUNCAO: Record<Funcao, readonly string[]> = {
   // apresentação: o sino e os links diretos para a conversa continuam abrindo.
   // v1.9.7: + o Space do guardião, entre Meus leads e Agenda.
   // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o Space do guardião saiu (o guardião não vê mais o que passou).
-  sdr: ["/app/meu-dia", "/app/pipeline", "/app/agenda", "/app/meus-numeros"],
+  // ia.vek CRM-550 (Rodrigo, 14/12): + "Conversas" logo depois do item de leads (a exceção aprovada aos "apenas esses").
+  sdr: ["/app/meu-dia", "/app/pipeline", "/app/inbox", "/app/agenda", "/app/meus-numeros"],
   // v1.9.7 (Rodrigo, 30/10): "exatamente" Meu dia · Meus leads · Agenda · Meus
   // dados. Saem Entrada de leads, Respostas rápidas, Funis, Contatos, Tarefas e
   // os "Ver tudo". Só menu: as rotas seguem abertas (sino, links diretos, a
   // resposta rápida dentro da conversa).
-  vendedor: ["/app/meu-dia", "/app/pipeline", "/app/agenda", "/app/meus-numeros"],
+  // CRM-550: + "Conversas"; ele vê só as conversas dele (a RLS decide), sem o que está com a IA.
+  vendedor: ["/app/meu-dia", "/app/pipeline", "/app/inbox", "/app/agenda", "/app/meus-numeros"],
   /**
    * Não vira guardião do lead. v1.9.6: o Espaço da IA saiu do menu (a rota
    * segue aberta para ela, ver `veEspacoDaIa`), a Entrada de leads é o
@@ -102,7 +104,7 @@ export const DESTINOS_DA_FUNCAO: Record<Funcao, readonly string[]> = {
   /** v1.7.8: o analista não usa o /app — o layout o leva para /fichas. */
   analista_ficha: [],
   /** v1.9.50 (CRM-254): o SDR de Follow-up — o dia, os leads do Follow-up, a agenda e os números dele. */
-  sdr_followup: ["/app/meu-dia", "/app/pipeline", "/app/agenda", "/app/meus-numeros"],
+  sdr_followup: ["/app/meu-dia", "/app/pipeline", "/app/inbox", "/app/agenda", "/app/meus-numeros"],
 };
 
 export function ehFuncao(v: unknown): v is Funcao {
@@ -161,6 +163,7 @@ export const MENU_DA_FUNCAO: Partial<
       itens: [
         { href: "/app/meu-dia", label: "Meu dia" },
         { href: "/app/pipeline", label: "Leads do Follow-up" },
+        { href: "/app/inbox", label: "Conversas" },
         { href: "/app/agenda", label: "Agenda" },
         { href: "/app/meus-numeros", label: "Meus dados" },
       ],
@@ -173,6 +176,7 @@ export const MENU_DA_FUNCAO: Partial<
       itens: [
         { href: "/app/meu-dia", label: "Meu dia" },
         { href: "/app/pipeline", label: "Meus leads" },
+        { href: "/app/inbox", label: "Conversas" },
         { href: "/app/agenda", label: "Agenda" },
         { href: "/app/meus-numeros", label: "Meus dados" },
       ],
@@ -185,6 +189,7 @@ export const MENU_DA_FUNCAO: Partial<
       itens: [
         { href: "/app/meu-dia", label: "Meu dia" },
         { href: "/app/pipeline", label: "Meus leads" },
+        { href: "/app/inbox", label: "Conversas" },
         { href: "/app/agenda", label: "Agenda" },
         { href: "/app/meus-numeros", label: "Meus dados" },
       ],
@@ -282,10 +287,10 @@ export function primeiroEnvioAssume(funcao: unknown, role: string | null | undef
 }
 
 /**
- * ia.vek v1.9.19: Funis e Entrada de leads não fazem parte da tela do vendedor, nem pelo
- * endereço. O guardião e as demais funções seguem com elas.
+ * ia.vek v1.9.19: Funis não fazem parte da tela do vendedor, nem pelo endereço. O guardião e as
+ * demais funções seguem com eles. CRM-550 (Rodrigo, 14/12): a Entrada saiu daqui, virou "Conversas" para todos.
  */
-export function abreFunisEEntrada(funcao: unknown): boolean {
+export function abreFunis(funcao: unknown): boolean {
   return funcaoDaTela(funcao) !== "vendedor";
 }
 
@@ -302,4 +307,19 @@ export function trocaResponsavel(funcao: unknown): boolean {
 /** ia.vek v1.9.20: depois de vendido, só gerente e admin corrigem valor e data (0608). */
 export function corrigeVenda(funcao: unknown, papel: string | null | undefined): boolean {
   return papel === "admin" || papel === "manager" || funcao === "gerente" || funcao === "apoio";
+}
+
+/**
+ * ia.vek CRM-550: quem usa "Conversas" só com os filtros simples (Não respondidas × Todas), sem as abas Fila, Minhas,
+ * Fechadas, Arquivadas e Automático. Gerente, admin e Suporte IA seguem com as abas.
+ */
+export function conversasSimples(funcao: unknown): boolean {
+  const f = funcaoDaTela(funcao);
+  return f === "vendedor" || f === "sdr" || f === "sdr_followup";
+}
+
+/** CRM-550 (27/11): o filtro Humanos × IA é do guardião para cima; vendedor e SDR de Follow-up não têm. */
+export function filtraHumanosOuIa(funcao: unknown): boolean {
+  const f = funcaoDaTela(funcao);
+  return f !== "vendedor" && f !== "sdr_followup" && f !== "analista_ficha";
 }

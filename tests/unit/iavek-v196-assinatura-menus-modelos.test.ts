@@ -87,10 +87,11 @@ describe("v1.9.6 — nomes e menus do guardião e do Suporte IA", () => {
       .flatMap((g) => g.items.map((i) => `${i.label} ${i.href}`));
 
   // v1.9.7 entrou o Space do guardião; v1.9.75 (Rodrigo 08/12, 'só o responsável vê') ele saiu.
-  it("guardião: Meu dia · Meus leads · Agenda · Meus dados", () => {
+  it("guardião: Meu dia · Meus leads · Conversas · Agenda · Meus dados", () => {
     expect(menu("sdr")).toEqual([
       "Meu dia /app/meu-dia",
       "Meus leads /app/pipeline",
+      "Conversas /app/inbox",
       "Agenda /app/agenda",
       "Meus dados /app/meus-numeros",
     ]);
@@ -107,20 +108,20 @@ describe("v1.9.6 — nomes e menus do guardião e do Suporte IA", () => {
     expect(DESTINOS_DA_FUNCAO.suporte).not.toContain("/app/pipeline");
   });
 
-  it("saem Tarefas, Contatos, Chamadas, Respostas rápidas (e a Entrada de leads do guardião)", () => {
+  it("saem Tarefas, Contatos, Chamadas, Respostas rápidas; a Entrada volta ao guardião como Conversas (CRM-550)", () => {
     for (const fora of ["/app/tasks", "/app/contacts", "/app/calls", "/app/templates"]) {
       expect(DESTINOS_DA_FUNCAO.sdr).not.toContain(fora);
       expect(DESTINOS_DA_FUNCAO.suporte).not.toContain(fora);
     }
-    expect(DESTINOS_DA_FUNCAO.sdr).not.toContain("/app/inbox");
+    expect(DESTINOS_DA_FUNCAO.sdr).toContain("/app/inbox");
   });
 
-  it("v1.9.7: vendedor = Meu dia · Meus leads · Agenda · Meus dados (os mesmos nomes do guardião)", () => {
+  it("v1.9.7: vendedor = Meu dia · Meus leads · Conversas · Agenda · Meus dados (os mesmos nomes do guardião)", () => {
     expect(
       sidebarGroups(false, "agent", { preset: "completa", funcao: "vendedor" })
         .filter((g) => g.group.id.startsWith("iavek-"))
         .flatMap((g) => g.items.map((i) => `${i.label} ${i.href}`)),
-    ).toEqual(["Meu dia /app/meu-dia", "Meus leads /app/pipeline", "Agenda /app/agenda", "Meus dados /app/meus-numeros"]);
+    ).toEqual(["Meu dia /app/meu-dia", "Meus leads /app/pipeline", "Conversas /app/inbox", "Agenda /app/agenda", "Meus dados /app/meus-numeros"]);
   });
 });
 

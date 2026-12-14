@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { abreFunisEEntrada } from "@/lib/iavek/funcoes";
-import { destinoDoVendedor } from "@/lib/iavek/vendedor-fora-de-funis";
+import { conversasSimples } from "@/lib/iavek/funcoes";
 import Link from "next/link";
 import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
 import { InboxLayout } from "@/components/inbox/InboxLayout";
@@ -11,7 +10,12 @@ import { lerRascunho, type AvisoDeRascunho } from "@/lib/inbox/rascunho-sugerido
 import { orgTemAutomatico } from "@/lib/ai/agents/org-tem-automatico";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Entrada de leads" };
+/** ia.vek CRM-550: o título da aba do navegador segue o nome no menu de cada função. */
+export async function generateMetadata(): Promise<Metadata> {
+  const user = await loadAuthUser();
+  const org = user ? await resolveActiveOrg(user) : null;
+  return { title: conversasSimples(org?.interface_settings?.funcao) ? "Conversas" : "Entrada de leads" };
+}
 
 export default async function InboxPage({
   searchParams,
@@ -41,10 +45,7 @@ export default async function InboxPage({
       </div>
     );
   }
-  // ia.vek v1.9.19: fora da tela do vendedor, inclusive pelo endereço.
-  if (!abreFunisEEntrada(activeOrg.interface_settings?.funcao)) {
-    redirect(await destinoDoVendedor(await createClient(), activeOrg.orgId, { conversaId: (await searchParams).id }));
-  }
+  // ia.vek CRM-550 (Rodrigo, 14/12): a tela é de todos ("Conversas"), o vendedor inclusive; cada um vê as suas pela RLS.
   const { id, rascunho } = await searchParams;
   // ?rascunho= é a ponta da caixa de entrada da issue #1611: o texto mora no
   // servidor, e a URL só carrega o ID. Aqui a leitura acontece com a SESSÃO do

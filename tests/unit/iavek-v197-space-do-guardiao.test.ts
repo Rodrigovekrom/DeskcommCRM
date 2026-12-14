@@ -37,11 +37,11 @@ describe("v1.9.7 — Space do guardião: estado de cada lead", () => {
 
 // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o Space do guardião saiu do menu de TODOS.
 describe("v1.9.75 — o Space do guardião saiu do menu", () => {
-  it("o menu do guardião volta a Meu dia · Meus leads · Agenda · Meus dados", () => {
+  it("o menu do guardião é Meu dia · Meus leads · Conversas · Agenda · Meus dados", () => {
     const menu = sidebarGroups(false, "agent", { preset: "completa", funcao: "sdr" })
       .filter((g) => g.group.id.startsWith("iavek-"))
       .flatMap((g) => g.items.map((i) => i.label));
-    expect(menu).toEqual(["Meu dia", "Meus leads", "Agenda", "Meus dados"]);
+    expect(menu).toEqual(["Meu dia", "Meus leads", "Conversas", "Agenda", "Meus dados"]);
   });
 
   it("nenhuma função o tem no menu", () => {

@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { abreFunisEEntrada } from "@/lib/iavek/funcoes";
+import { abreFunis } from "@/lib/iavek/funcoes";
 import { destinoDoVendedor } from "@/lib/iavek/vendedor-fora-de-funis";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { createClient } from "@/lib/supabase/server";
@@ -18,7 +18,7 @@ export default async function PipelinePage({
   const activeOrg = await resolveActiveOrg(user);
   if (!activeOrg) redirect("/app");
   // ia.vek v1.9.19: fora da tela do vendedor, inclusive pelo endereço.
-  if (!abreFunisEEntrada(activeOrg.interface_settings?.funcao)) {
+  if (!abreFunis(activeOrg.interface_settings?.funcao)) {
     redirect(await destinoDoVendedor(await createClient(), activeOrg.orgId, { leadId: (await searchParams).lead }));
   }
 

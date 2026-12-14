@@ -10400,6 +10400,12 @@ export const DICIONARIO: Traducoes = {
   "Organização não encontrada.": { es: "Organización no encontrada." },
   "Operação já processada.": { es: "Operación ya procesada." },
   "Esta conversa já é de outra pessoa. Use o Transferir.": { es: "Esta conversación ya es de otra persona. Usa Transferir." },
+  "Não respondidas": { es: "Sin responder" },
+  "Humanos atendendo": { es: "Personas atendiendo" },
+  "Quais conversas mostrar": { es: "Qué conversaciones mostrar" },
+  "Quem está atendendo": { es: "Quién está atendiendo" },
+  "Nenhuma conversa esperando resposta.": { es: "Ninguna conversación esperando respuesta." },
+  "Ver todas": { es: "Ver todas" },
   "Outro atendente já assumiu.": { es: "Otro asesor ya lo asumió." },
   "Este caso já foi respondido ou fechado.": { es: "Este caso ya se respondió o se cerró." },
   "Calma — muitas tentativas. Espere alguns segundos.": {

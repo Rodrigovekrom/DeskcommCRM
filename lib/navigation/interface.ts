@@ -4,7 +4,7 @@ import { ROLE_RANK, type Role } from "@/lib/auth/types";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { NAV_CATALOG, type NavMetadata, type NavDestinationId } from "./catalogo";
-import { ESPACO_DA_IA, FUNCOES, abreFunisEEntrada, funcaoMostra, veEspacoDaIa } from "@/lib/iavek/funcoes";
+import { ESPACO_DA_IA, FUNCOES, abreFunis, funcaoMostra, veEspacoDaIa } from "@/lib/iavek/funcoes";
 
 const ids = NAV_CATALOG.map((d) => d.href);
 export const interfaceSettingsSchema = z
@@ -124,8 +124,8 @@ export function lerInterface(raw: unknown): {
  * pessoa vê de DADOS não muda: a RLS, o modo 'own' e os contatos do vendedor seguem a função.
  *
  * Só quando a lista é da PRÓPRIA pessoa (`personalizada`, marcado por `combinarInterfaces`); a lista da empresa sozinha
- * nunca passa por cima da função. E nunca uma tela cuja PÁGINA a função recusa (Lupa 204427, 2): Entrada de leads e
- * Funis desviam o vendedor (`abreFunisEEntrada`), então não entram no menu dele, nem marcadas.
+ * nunca passa por cima da função. E nunca uma tela cuja PÁGINA a função recusa (Lupa 204427, 2): Funis desviam
+ * o vendedor (`abreFunis`), então não entram no menu dele, nem marcados. A Entrada abre para ele desde a CRM-550.
  */
 export function personalizadaMostra(settings: InterfaceSettings, href: string): boolean {
   if (settings.personalizada !== true || !settings.destinos) return false;
@@ -135,7 +135,7 @@ export function personalizadaMostra(settings: InterfaceSettings, href: string): 
 
 /** As páginas que DESVIAM por função (o resto das travas é por papel, já em `canSee`). */
 export function paginaDaFuncaoAbre(funcao: InterfaceSettings["funcao"], href: string): boolean {
-  if (href === "/app/inbox" || href === "/app/kanban") return abreFunisEEntrada(funcao);
+  if (href === "/app/kanban") return abreFunis(funcao);
   return true;
 }
 

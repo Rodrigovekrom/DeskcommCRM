@@ -294,6 +294,8 @@ export async function listConversationsHandler(
   // Este handler usa o admin client, que passa por cima da RLS: esse filtro é a Única
   // barreira. Consulta nova só para os não lidos nasceria sem barreira nenhuma.
   if (q.unread) query = query.gt("unread_count_for_assignee", 0);
+  // ia.vek CRM-550: a coluna é calculada pelo banco (0664), e `eq(true)` é a forma que usa o índice parcial dela.
+  if (q.sem_resposta) query = query.eq("aguardando_resposta", true);
 
   if (q.assigned_to === "me") {
     if (ctx.actor.type !== "user") {

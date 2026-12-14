@@ -41,11 +41,13 @@ const GERENTE_SDR_14 = ["/app/inbox", "/app/meu-dia", "/app/agenda", "/app/pipel
 /** O menu de ANTES (v1.9.60), gerado pelo código daquela versão para os mesmos perfis (o arquivo ANTES do desenho). */
 const ANTES = {
   admin_com_lista: ["/app/inbox", "/app/espaco-ia", "/app/radar", "/app/agenda", "/app/templates", "/app/kanban", "/app/contacts"],
-  vendedor: ["/app/meu-dia", "/app/pipeline", "/app/agenda", "/app/meus-numeros"],
+  // CRM-550 (Rodrigo, 14/12): + Conversas. Quem tem lista PRÓPRIA sem ela segue sem (a lista também corta).
+  vendedor: ["/app/meu-dia", "/app/pipeline", "/app/inbox", "/app/agenda", "/app/meus-numeros"],
+  vendedor_com_lista: ["/app/meu-dia", "/app/pipeline", "/app/agenda", "/app/meus-numeros"],
   gerente_com_lista: ["/app/meu-dia", "/app/agenda", "/app/radar", "/app/pipeline"],
   gerente_sem_lista: ["/app/meu-dia", "/app/agenda", "/app/radar", "/app/pipeline", "/app/inbox"],
   // v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): o Space do guardião saiu do menu do SDR.
-  sdr: ["/app/meu-dia", "/app/pipeline", "/app/agenda", "/app/meus-numeros"],
+  sdr: ["/app/meu-dia", "/app/pipeline", "/app/inbox", "/app/agenda", "/app/meus-numeros"],
 };
 
 /**
@@ -68,6 +70,24 @@ function semOSpace(ref: unknown): unknown {
   };
 }
 
+/** CRM-550 (Rodrigo, 14/12): vendedor, SDR e SDR de Follow-up ganham "Conversas" logo depois do item de leads. SÓ isso muda. */
+function comConversas(funcao: string | null, ref: unknown): unknown {
+  if (!["vendedor", "sdr", "sdr_followup"].includes(funcao ?? "")) return ref;
+  const r = ref as Ref;
+  return {
+    sidebar: r.sidebar.map((g) => ({
+      ...g,
+      i: g.i.flatMap((item) => (item[0] === "/app/agenda" ? [["/app/inbox", "Conversas"], item] : [item])),
+    })),
+    // o hub de Atendimento lista a mesma tela
+    hubs: r.hubs.map((h) =>
+      h.g === "atendimento"
+        ? { ...h, s: h.s.map(([secao, itens]) => [secao, ["/app/inbox", ...itens]] as [string, string[]]) }
+        : h,
+    ),
+  };
+}
+
 describe("(Lupa 205856, 3) sem a lista PRÓPRIA, o menu é BYTE A BYTE o da v1.9.60", () => {
   // a referência foi GERADA pelo código da v1.9.60 (2c3440e): 4 papéis × (sem função + cada função) × 2 presets
   const referencia = JSON.parse(readFileSync(join(process.cwd(), "tests/fixtures/menu-sem-lista-v1960.json"), "utf8")) as Record<string, unknown>;
@@ -81,7 +101,7 @@ describe("(Lupa 205856, 3) sem a lista PRÓPRIA, o menu é BYTE A BYTE o da v1.9
             sidebar: sidebarGroups(false, role, s).map((g) => ({ g: g.group.id, l: g.group.label, i: g.items.map((x) => [x.href, x.label]) })),
             hubs: NAV_GROUPS.map((g) => ({ g: g.id, s: hubSections(g.id, false, role, s).map((x) => [x.section, x.items.map((i) => i.href)]) })),
           };
-          expect(JSON.stringify(agora)).toBe(JSON.stringify(semOSpace(referencia[`${role}|${funcao ?? "-"}|${preset}`])));
+          expect(JSON.stringify(agora)).toBe(JSON.stringify(comConversas(funcao, semOSpace(referencia[`${role}|${funcao ?? "-"}|${preset}`]))));
           n++;
         }
     expect(n).toBe(Object.keys(referencia).length);
@@ -109,7 +129,7 @@ describe("com a lista PRÓPRIA", () => {
 
   it("o VENDEDOR: as 4 da função, na ordem e com os rótulos dela, e DEPOIS Tarefas; Notificações em Configurações", () => {
     const s = combinarInterfaces(EMPRESA_SEM_LISTA, vinculo("vendedor", VENDEDOR_6));
-    expect(menu("agent", s)).toEqual([...ANTES.vendedor, "/app/tasks"]);
+    expect(menu("agent", s)).toEqual([...ANTES.vendedor_com_lista, "/app/tasks"]);
     const rotulos = sidebarGroups(false, "agent", s).flatMap((g) => g.items.map((i) => i.label));
     expect(rotulos.slice(0, 4)).toEqual(["Meu dia", "Meus leads", "Agenda", "Meus dados"]);
     expect(rotulos).toContain("Tarefas");
@@ -121,13 +141,13 @@ describe("com a lista PRÓPRIA", () => {
     const s = combinarInterfaces(EMPRESA_SEM_LISTA, vinculo("vendedor", [...VENDEDOR_6, "/app/campaigns"]));
     const m = menu("agent", s);
     // as 4 da função primeiro, na ordem dela; as marcadas a mais DEPOIS, na ordem do catálogo (Campanhas, Tarefas)
-    expect(m).toEqual([...ANTES.vendedor, "/app/campaigns", "/app/tasks"]);
+    expect(m).toEqual([...ANTES.vendedor_com_lista, "/app/campaigns", "/app/tasks"]);
   });
 
-  it("o vendedor NUNCA vê no menu uma tela cuja página o desvia (Entrada de leads e Funis), nem marcada", () => {
+  it("o vendedor NUNCA vê no menu uma tela cuja página o desvia (Funis), nem marcada; Conversas, marcada, aparece (CRM-550)", () => {
     const s = combinarInterfaces(EMPRESA_SEM_LISTA, vinculo("vendedor", [...VENDEDOR_6, "/app/inbox", "/app/kanban"]));
     const visiveis = destinosDaInterface(s, false, "agent").map((d) => d.href);
-    expect(visiveis).not.toContain("/app/inbox");
+    expect(visiveis).toContain("/app/inbox");
     expect(visiveis).not.toContain("/app/kanban");
   });
 

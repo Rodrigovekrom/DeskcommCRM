@@ -74,8 +74,8 @@ describe("nota do atendimento", () => {
     sql(`
       insert into public.contacts (id, organization_id, display_name, phone_number)
         values ('${CONTATO_LGPD}', '${GOV_ORG}', 'Cliente Nota', '+5515900000001') on conflict (id) do nothing;
-      insert into public.conversations
-        select (jsonb_populate_record(c, jsonb_build_object('id', '${CONV_LGPD}', 'contact_id', '${CONTATO_LGPD}'))).*
+      insert into public.conversations (id, organization_id, contact_id, channel_session_id, status)
+        select '${CONV_LGPD}', c.organization_id, '${CONTATO_LGPD}', c.channel_session_id, c.status
           from public.conversations c where c.id = '${GOV_CONV_UNASSIGNED}'
         on conflict (id) do nothing;
     `);

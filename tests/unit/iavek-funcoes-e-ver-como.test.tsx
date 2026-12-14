@@ -56,9 +56,8 @@ describe("função na interface do vínculo", () => {
 describe("menu por função", () => {
   it("SDR vê só a lista dela (e as portas essenciais), nunca além do papel", () => {
     const sdr = hrefs({ preset: "completa", funcao: "sdr" });
-    // v1.9.6: o guardião responde pela conversa aberta do card (Meus leads); a
-    // Entrada de leads saiu do menu dele.
-    expect(sdr).not.toContain("/app/inbox");
+    // v1.9.6 tirou a Entrada do menu dele; CRM-550 (Rodrigo, 14/12) a devolve como "Conversas".
+    expect(sdr).toContain("/app/inbox");
     // v1.7.5: o Espaço da IA é só do admin e da função suporte.
     expect(sdr).not.toContain("/app/espaco-ia");
     expect(sdr).not.toContain("/app/kanban");
@@ -71,11 +70,11 @@ describe("menu por função", () => {
     }
   });
 
-  it("v1.9.7: o vendedor vê exatamente Meu dia, Meus leads, Agenda e Meus dados", () => {
+  it("v1.9.7 + CRM-550: o vendedor vê exatamente Meu dia, Meus leads, Conversas, Agenda e Meus dados", () => {
     const vendedor = hrefs({ preset: "completa", funcao: "vendedor" });
     expect(vendedor).toContain("/app/pipeline");
     expect(vendedor).not.toContain("/app/kanban");
-    expect(vendedor).not.toContain("/app/inbox");
+    expect(vendedor).toContain("/app/inbox");
     expect(vendedor).not.toContain("/app/espaco-ia");
   });
 
@@ -153,7 +152,7 @@ describe("funções novas da v1.7.1", () => {
 
   it("v1.9.6: o Suporte IA tem o Atendimento da IA e não tem Meus leads nem o Espaço da IA", () => {
     const suporte = hrefs({ preset: "completa", funcao: "suporte" });
-    expect(suporte.filter((h) => h !== "/app/inbox")).toEqual(
+    expect(suporte).toEqual(
       hrefs({ preset: "completa", funcao: "sdr" }).filter(
         (h) => h !== "/app/pipeline" && h !== "/app/space-do-guardiao",
       ),

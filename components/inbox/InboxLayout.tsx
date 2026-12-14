@@ -19,7 +19,9 @@ import { useConversation, isNotFound } from "@/hooks/inbox/useConversation";
 import { NomesDaEquipeProvider } from "@/components/iavek/NomesDaEquipe";
 import { BuscaNaConversa } from "./BuscaNaConversa";
 import { useLeituraDaConversa } from "@/hooks/iavek/useAberturaDaConversa";
-import { funcaoDaTela } from "@/lib/iavek/funcoes";
+import { conversasSimples, filtraHumanosOuIa, funcaoDaTela } from "@/lib/iavek/funcoes";
+import { abaTemFiltrosDeConversas, filtroDaEscolha } from "@/lib/inbox/filtros-de-conversas";
+import { useEscolhaDeConversas } from "@/hooks/inbox/useEscolhaDeConversas";
 import { podeAssumirConversa } from "@/lib/inbox/pode-assumir";
 import { ConversationList } from "./ConversationList";
 import { InboxFilters, type InboxFiltersValue, type InboxTab } from "./InboxFilters";
@@ -182,7 +184,11 @@ export function InboxLayout({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const tab = abaFixa ?? parseFilterParam(searchParams.get("filter"));
+  // ia.vek CRM-550: vendedor e SDR não têm as abas; a lista deles é sempre "tudo o que eu vejo", com os filtros simples.
+  const funcao = activeOrg?.interface_settings?.funcao;
+  const semAbas = !abaFixa && conversasSimples(funcao);
+  const tab = abaFixa ?? (semAbas ? "all" : parseFilterParam(searchParams.get("filter")));
+  const { escolha, escolher } = useEscolhaDeConversas(user?.id);
   const idNaUrl = searchParams.get("id");
   /**
    * `?tag=` é o destino do link de cada linha do relatório Por etiqueta
@@ -286,6 +292,7 @@ export function InboxLayout({
   const filters: ConversationsFilters = useMemo(
     () => ({
       ...tabToFilter(filterValue.tab, automaticoDaOrg),
+      ...(!abaFixa && abaTemFiltrosDeConversas(filterValue.tab) ? filtroDaEscolha(escolha, filtraHumanosOuIa(funcao)) : {}),
       // A tela NÃO pede o que a rota recusa: o hook trata falha com
       // `showApiError`, então digitar a primeira letra de qualquer busca faria
       // piscar um erro na cara de quem digita. A regra é a MESMA que o schema
@@ -301,6 +308,9 @@ export function InboxLayout({
     }),
     [
       filterValue.tab,
+      abaFixa,
+      escolha,
+      funcao,
       automaticoDaOrg,
       filterValue.search,
       filterValue.channel_session_id,
@@ -353,7 +363,12 @@ export function InboxLayout({
   // aí `inList` já a tem no primeiro render.
   const needsFetch = !!selectedId && !inList;
   const single = useConversation(selectedId, needsFetch);
-  const selectedConversation: ConversationWithContact | null = inList ?? single.data ?? null;
+  // ia.vek CRM-550: em "Não respondidas" a conversa SAI da lista assim que a pessoa responde. A última versão vista
+  // segura a tela até a busca única chegar; sem ela o campo de mensagem sumiria por um instante, com o que se digitava.
+  const [vista, setVista] = useState<ConversationWithContact | null>(null);
+  if (inList && inList !== vista) setVista(inList);
+  const selectedConversation: ConversationWithContact | null =
+    inList ?? single.data ?? (vista?.id === selectedId && !isNotFound(single.error) ? vista : null);
   const selectionNotFound =
     needsFetch && !single.isPending && !single.data && isNotFound(single.error);
 
@@ -552,7 +567,12 @@ export function InboxLayout({
           rotulo={t("Recolher a lista de conversas")}
           onClick={() => lista.definir(true)}
         />
-        <InboxFilters value={filterValue} onChange={setFilterValue} />
+        <InboxFilters
+          value={filterValue}
+          onChange={setFilterValue}
+          escolha={abaFixa ? undefined : escolha}
+          onEscolha={escolher}
+        />
         <div className="min-h-0 flex-1 overflow-hidden">
           <ConversationList
             listQuery={listQ}
@@ -561,6 +581,7 @@ export function InboxLayout({
             onSelect={handleSelect}
             onVisibleChange={handleVisibleChange}
             onLimparFiltros={limparFiltrosAuxiliares}
+            onVerTodas={() => escolher({ mostrar: "todas", quem: "todas" })}
           />
         </div>
       </div>

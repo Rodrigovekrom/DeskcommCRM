@@ -203,6 +203,7 @@ describe("3. Os outros menus não mudam (além do Espaço da IA)", () => {
       "/app/meu-dia",
       "/app/pipeline",
       // v1.9.7 entrou o Space do guardião; v1.9.75 ('só o responsável vê') ele saiu.
+      "/app/inbox", // CRM-550 (Rodrigo, 14/12): "Conversas"
       "/app/agenda",
       "/app/meus-numeros",
     ]);
@@ -213,8 +214,8 @@ describe("3. Os outros menus não mudam (além do Espaço da IA)", () => {
       "/app/meus-numeros",
     ]);
     // v1.7.7: + o Pipeline (a carteira dele no quadro), logo depois do Meu dia.
-    // v1.9.7 (Rodrigo, 30/10): o vendedor com "exatamente" estes quatro.
-    expect(DESTINOS_DA_FUNCAO.vendedor).toEqual(["/app/meu-dia", "/app/pipeline", "/app/agenda", "/app/meus-numeros"]);
+    // v1.9.7 (Rodrigo, 30/10): o vendedor com "exatamente" estes quatro; CRM-550 (14/12): + Conversas.
+    expect(DESTINOS_DA_FUNCAO.vendedor).toEqual(["/app/meu-dia", "/app/pipeline", "/app/inbox", "/app/agenda", "/app/meus-numeros"]);
   });
 
   it("admin sem função segue com tudo, e a barra de sempre (mais o Espaço)", () => {

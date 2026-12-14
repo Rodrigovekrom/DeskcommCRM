@@ -19,7 +19,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
-import { abreFunisEEntrada } from "@/lib/iavek/funcoes";
+import { abreFunis } from "@/lib/iavek/funcoes";
 import { destinoDoVendedor } from "@/lib/iavek/vendedor-fora-de-funis";
 import { createClient } from "@/lib/supabase/server";
 
@@ -37,7 +37,7 @@ export default async function LeadPage({
   const { id } = await params;
   // ia.vek v1.9.25: o vendedor vai DIRETO ao Pipeline com a conversa aberta. Antes passava pelo
   // funil, que o mandava ao Pipeline: duas idas ao servidor a mais (medido: ~1,4 s no canário).
-  if (!abreFunisEEntrada(activeOrg.interface_settings?.funcao)) {
+  if (!abreFunis(activeOrg.interface_settings?.funcao)) {
     redirect(await destinoDoVendedor(await createClient(), activeOrg.orgId, { leadId: id }));
   }
 

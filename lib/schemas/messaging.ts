@@ -393,6 +393,11 @@ export const listConversationsQuerySchema = z.object({
    */
   unread: z.coerce.boolean().optional(),
   /**
+   * ia.vek CRM-550: "Não respondidas" — a última mensagem é do CLIENTE. O valor é calculado no banco
+   * (`aguardando_resposta`, 0664), na MESMA régua do quadro (`ultimaEhDoCliente`), para o cursor seguir valendo.
+   */
+  sem_resposta: z.literal("true").optional(),
+  /**
    * O termo de busca. A régua inteira vive em `lib/inbox/termo-de-busca.ts`, e a
    * tela lê a MESMA — repetir aqui faria os dois divergirem, e a divergência
    * apareceria como erro na cara de quem digita (a rota recusa e o hook mostra).

@@ -51739,6 +51739,22 @@ grant execute on function public.fn_iavek_trocar_dono_do_lead(uuid, uuid, uuid, 
 
 notify pgrst, 'reload schema';
 
+-- ---- ia.vek: o filtro "Não respondidas" de Conversas (migration 0664, CRM-550) ----
+-- Ver o cabeçalho de supabase/migrations/20261214160000_0664_iavek_conversas_aguardando_resposta.sql.
+alter table public.conversations
+  add column if not exists aguardando_resposta boolean
+  generated always as (
+    status not in ('closed', 'archived', 'resolved')
+    and last_inbound_at is not null
+    and last_inbound_at > coalesce(greatest(ultima_resposta_em, ultima_resposta_humana_em), '-infinity'::timestamptz)
+  ) stored;
+comment on column public.conversations.aguardando_resposta is
+  'ia.vek CRM-550 (0664): calculada pelo banco. A última mensagem é do cliente (a régua ultimaEhDoCliente do quadro) e a conversa não terminou. É o filtro "Não respondidas" de Conversas.';
+
+create index if not exists conversations_aguardando_resposta_idx
+  on public.conversations (organization_id, last_message_at desc nulls last, id desc)
+  where aguardando_resposta;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
