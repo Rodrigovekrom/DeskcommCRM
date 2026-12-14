@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
-import { isNotFound } from "@/hooks/inbox/useConversation";
+import { isNotFound, RECARGA_DA_CONVERSA_MS } from "@/hooks/inbox/useConversation";
 import type { ConversationWithContact } from "@/hooks/inbox/useConversationsRealtime";
 import { useMarkAsRead } from "@/hooks/inbox/useMarkAsRead";
 import { useLeituraDaConversa } from "@/hooks/iavek/useAberturaDaConversa";
@@ -164,7 +164,6 @@ export function ConversaNoQuadro({
 }
 
 /** O intervalo que pega a troca de dono feita por outra pessoa, sem tempo real próprio. */
-const RECARGA_DA_CONVERSA_MS = 20_000;
 
 function PainelDaConversa({
   lead,
@@ -193,7 +192,8 @@ function PainelDaConversa({
     queryFn: () =>
       apiClient.get<{ data: ConversationWithContact }>(`/api/v1/conversations/${conversaId}`).then((r) => r.data),
   });
-  const conversa = q.data ?? null;
+  // ia.vek CRM-592 (Lupa 160748): depois de um 404 o react-query ainda guarda a conversa antiga; quem a passou não a vê mais.
+  const conversa = isNotFound(q.error) ? null : (q.data ?? null);
   useEffect(() => {
     aoCarregar(conversa);
   }, [conversa, aoCarregar]);

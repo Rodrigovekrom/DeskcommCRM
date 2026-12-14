@@ -63,6 +63,7 @@ vi.mock("@/components/inbox/ConversationHeader", () => ({
 vi.mock("@/lib/api/client", () => ({ apiClient: { get, post: vi.fn(async () => ({})), patch: vi.fn() } }));
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
 
+import { ApiError } from "@/lib/api/types";
 import { KanbanBoard } from "@/components/kanban/KanbanBoard";
 
 const quadro = (leads: string[] = ["l-1"]) =>
@@ -136,6 +137,20 @@ describe("CRM-548: a conversa aberta fica no endereço", () => {
     window.history.replaceState(null, "", "/app/pipeline?abrir=de-outro");
     montar();
     expect(screen.queryByTestId("conversa-no-quadro")).toBeNull();
+  });
+});
+
+describe("CRM-592: a conversa que deixou de ser da pessoa", () => {
+  it("no quadro, depois do 404 ela sai da tela, mesmo com o dado antigo guardado", async () => {
+    montar();
+    fireEvent.click(screen.getByText("abrir cartão"));
+    await screen.findByTestId("fio");
+    get.mockImplementation((url: string) =>
+      url === "/api/v1/conversations/cv-1" ? Promise.reject(new ApiError(404, "not_found", undefined, "r", "x")) : new Promise(() => {}),
+    );
+    await qc.invalidateQueries({ queryKey: ["conversations"] });
+    expect(await screen.findByText("Conversa não encontrada ou fora do seu acesso.")).toBeTruthy();
+    expect(screen.queryByTestId("fio")).toBeNull();
   });
 });
 

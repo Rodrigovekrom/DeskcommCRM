@@ -10,11 +10,18 @@ import type { ConversationWithContact } from "./useConversationsRealtime";
  * para renderizar um estado vazio claro em deep-link, sem stack trace. `retry:false`
  * evita re-tentar o 404.
  */
+/**
+ * ia.vek CRM-592: o tempo real não avisa quem PERDEU o acesso (a RLS já não entrega a mudança). Enquanto a busca única é a
+ * fonte da conversa aberta, ela pergunta de novo no mesmo passo do quadro. Parou de ser desta pessoa (404): para de perguntar.
+ */
+export const RECARGA_DA_CONVERSA_MS = 20_000;
+
 export function useConversation(id: string | null, enabled: boolean) {
   return useQuery({
     queryKey: ["conversation", id],
     enabled: enabled && !!id,
     retry: false,
+    refetchInterval: (q) => (isNotFound(q.state.error) ? false : RECARGA_DA_CONVERSA_MS),
     queryFn: () =>
       apiClient
         .get<{ data: ConversationWithContact }>(`/api/v1/conversations/${id}`)

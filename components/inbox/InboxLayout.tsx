@@ -366,11 +366,14 @@ export function InboxLayout({
   // ia.vek CRM-550: em "Não respondidas" a conversa SAI da lista assim que a pessoa responde. A última versão vista
   // segura a tela até a busca única chegar; sem ela o campo de mensagem sumiria por um instante, com o que se digitava.
   const [vista, setVista] = useState<ConversationWithContact | null>(null);
+  // Lupa 160748: 404 = a conversa não é mais desta pessoa (transferiu, ou alguém transferiu). O react-query ainda guarda o
+  // dado antigo, e nem ele nem a última versão vista podem segurar a tela.
+  const perdeuOAcesso = needsFetch && isNotFound(single.error);
   if (inList && inList !== vista) setVista(inList);
+  else if (perdeuOAcesso && vista?.id === selectedId) setVista(null);
   const selectedConversation: ConversationWithContact | null =
-    inList ?? single.data ?? (vista?.id === selectedId && !isNotFound(single.error) ? vista : null);
-  const selectionNotFound =
-    needsFetch && !single.isPending && !single.data && isNotFound(single.error);
+    inList ?? (perdeuOAcesso ? null : (single.data ?? (vista?.id === selectedId ? vista : null)));
+  const selectionNotFound = perdeuOAcesso;
 
   const colunas = colunasDoCelular(Boolean(selectedId));
   // ia.vek v1.4: lista e ficha recolhíveis, lembradas por usuário; atalhos [ e ].
