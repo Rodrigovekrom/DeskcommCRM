@@ -33,6 +33,7 @@ import { LoseLeadDialog } from "./LoseLeadDialog";
 import { ReabrirLeadDialog } from "./ReabrirLeadDialog";
 import { CompraFuturaDialog } from "./CompraFuturaDialog";
 import { camposDoFunil } from "@/lib/leads/campos-do-funil";
+import { useProximoPassoObrigatorio } from "@/components/inbox/ProximoPassoObrigatorio";
 import { ConversaNoQuadro, ConversaNoQuadroContext } from "@/components/iavek/ConversaNoQuadro";
 import { CartaoIavekContext } from "@/components/iavek/CartaoIavek";
 import { ComIncompletos } from "@/components/iavek/CamposObrigatorios";
@@ -133,6 +134,14 @@ function BoardSkeleton() {
       ))}
     </div>
   );
+}
+
+/** CRM-548: qual conversa está aberta no quadro, no endereço (`null` tira). Sem navegar: o quadro não recarrega. */
+function marcarConversaNaUrl(leadId: string | null) {
+  const url = new URL(window.location.href);
+  if (leadId) url.searchParams.set("abrir", leadId);
+  else url.searchParams.delete("abrir");
+  if (url.href !== window.location.href) window.history.replaceState(null, "", url.toString());
 }
 
 export function KanbanBoard({
@@ -260,10 +269,21 @@ export function KanbanBoard({
   // Entrada). Abrir pelo dossiê fecha o dossiê: um painel por vez.
   const [conversaDoLeadId, setConversaDoLeadId] = useState<string | null>(null);
   const cartaoIavek = useContext(CartaoIavekContext);
+  // CRM-548: o cartão que o ?abrir= já abriu. Se ele some do quadro e volta, a janela não reabre sozinha.
+  const abertaPelaUrl = useRef<string | null>(null);
+  // CRM-563: o aviso de "saiu sem próximo passo", igual ao da Entrada.
+  const { avisarSaida: avisarSaidaDaConversa, dialogo: dialogoDoProximoPasso } = useProximoPassoObrigatorio();
   const abrirConversaNoQuadro = useCallback((leadId: string) => {
     setDossieId(null);
     setConversaDoLeadId(leadId);
-  }, []);
+    marcarConversaNaUrl(leadId);
+    abertaPelaUrl.current = leadId;
+  }, [setDossieId, setConversaDoLeadId]);
+  const fecharConversaNoQuadro = useCallback(() => {
+    setConversaDoLeadId(null);
+    marcarConversaNaUrl(null);
+    abertaPelaUrl.current = null;
+  }, [setConversaDoLeadId]);
   const [internalSelected, setInternalSelected] = useState<Set<string>>(new Set());
   const selectedLeadIds = useMemo(
     () => (selectedIds ? new Set(selectedIds) : internalSelected),
@@ -359,15 +379,13 @@ export function KanbanBoard({
   useEffect(() => {
     leadsAtuais.current = data?.leads ?? [];
   }, [data]);
-  // ia.vek v1.9.19: um link do Meu dia ou do dossiê chega aqui com ?abrir=<lead>.
+  // ia.vek v1.9.19: um link do Meu dia ou do dossiê chega aqui com ?abrir=<lead>. CRM-548: o endereço FICA enquanto a
+  // conversa está aberta, então recarregar a página devolve a mesma conversa.
   const leadsDoQuadro = data?.leads;
   useEffect(() => {
     if (!leadsDoQuadro) return;
-    const url = new URL(window.location.href);
-    const alvo = url.searchParams.get("abrir");
-    if (!alvo || !leadsDoQuadro.some((l) => l.id === alvo)) return;
-    url.searchParams.delete("abrir");
-    window.history.replaceState(null, "", url.toString());
+    const alvo = new URL(window.location.href).searchParams.get("abrir");
+    if (!alvo || alvo === abertaPelaUrl.current || !leadsDoQuadro.some((l) => l.id === alvo)) return;
     abrirConversaNoQuadro(alvo);
   }, [leadsDoQuadro, abrirConversaNoQuadro]);
   const avisarMovimento = useCallback(
@@ -799,9 +817,11 @@ export function KanbanBoard({
           lead={leadDaConversa}
           pipelineId={pipelineId}
           nomeDaEtapa={data.stages.find((st) => st.id === leadDaConversa.stage_id)?.name ?? "—"}
-          onFechar={() => setConversaDoLeadId(null)}
+          onFechar={fecharConversaNoQuadro}
+          aoSair={avisarSaidaDaConversa}
         />
       )}
+      {dialogoDoProximoPasso}
     </DragDropContext>
     </MoverNoQuadroContext.Provider>
     </ComIncompletos>

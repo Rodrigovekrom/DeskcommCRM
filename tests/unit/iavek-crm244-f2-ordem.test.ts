@@ -87,7 +87,8 @@ describe("quem abriu a conversa e quem respondeu", () => {
     expect(lib).toMatch(/\.gte\("performed_at", new Date\(agora\.getTime\(\) - JANELA_DA_ABERTURA_MS\)/);
   });
   it("a gaveta registra a abertura ao abrir e ao fechar", () => {
-    expect(ler("components/iavek/ConversaNoQuadro.tsx")).toMatch(/useAberturaDaConversa\(conversa\?\.id \?\? null\)/);
+    expect(ler("components/iavek/ConversaNoQuadro.tsx")).toMatch(/useLeituraDaConversa\(conversa\?\.id \?\? null\)/);
+    expect(ler("components/inbox/InboxLayout.tsx")).toMatch(/useLeituraDaConversa\(selectedConversation/); // CRM-563
     expect(ler("hooks/iavek/useAberturaDaConversa.ts")).toMatch(/return \(\) => void marcarAbertura\(qc, conversaId\)/);
   });
   it("J: o balão de outra pessoa leva o NOME dela", () => {

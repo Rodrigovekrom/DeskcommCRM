@@ -40,3 +40,27 @@ export function useAberturaDaConversa(conversaId: string | null) {
     return () => void marcarAbertura(qc, conversaId);
   }, [qc, conversaId]);
 }
+
+/**
+ * A leitura enquanto a conversa está ABERTA, a mesma na Entrada e no quadro (CRM-563): registra ao abrir e ao fechar e,
+ * a cada mensagem nova (tempo real do ChatThread), atualiza também o cartão: a prévia e o "sem ler" moram em ["board", …].
+ */
+export function useLeituraDaConversa(conversaId: string | null) {
+  const qc = useQueryClient();
+  useAberturaDaConversa(conversaId);
+  useEffect(() => {
+    if (!conversaId) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const desfazer = qc.getQueryCache().subscribe((ev) => {
+      const k = ev.query.queryKey;
+      if (ev.type !== "updated" || k[0] !== "messages" || k[1] !== conversaId) return;
+      if (timer) clearTimeout(timer);
+      // Com a conversa aberta, o que chega é lido por quem está olhando (CRM-244).
+      timer = setTimeout(() => void marcarAbertura(qc, conversaId), 800);
+    });
+    return () => {
+      desfazer();
+      if (timer) clearTimeout(timer);
+    };
+  }, [qc, conversaId]);
+}

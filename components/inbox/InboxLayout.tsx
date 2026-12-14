@@ -16,6 +16,11 @@ import {
   type ConversationWithContact,
 } from "@/hooks/inbox/useConversationsRealtime";
 import { useConversation, isNotFound } from "@/hooks/inbox/useConversation";
+import { NomesDaEquipeProvider } from "@/components/iavek/NomesDaEquipe";
+import { BuscaNaConversa } from "./BuscaNaConversa";
+import { useLeituraDaConversa } from "@/hooks/iavek/useAberturaDaConversa";
+import { funcaoDaTela } from "@/lib/iavek/funcoes";
+import { podeAssumirConversa } from "@/lib/inbox/pode-assumir";
 import { ConversationList } from "./ConversationList";
 import { InboxFilters, type InboxFiltersValue, type InboxTab } from "./InboxFilters";
 import { ChatThread } from "./ChatThread";
@@ -36,8 +41,6 @@ import {
   ChatCircle,
   ChatsCircle,
   IdentificationCard,
-  MagnifyingGlass,
-  X,
 } from "@/lib/ui/icons";
 import { useAtalhosDosPaineis, usePainelRecolhido } from "@/hooks/inbox/usePainelRecolhido";
 import { useProximoPassoObrigatorio } from "./ProximoPassoObrigatorio";
@@ -174,6 +177,7 @@ export function InboxLayout({
   const { activeOrg, user } = useAuth();
   const supportReadonly = user.support?.access_mode === "support_readonly";
   const orgId = activeOrg?.orgId ?? null;
+  const ehVendedor = funcaoDaTela(activeOrg?.interface_settings?.funcao) === "vendedor";
 
   const router = useRouter();
   const pathname = usePathname();
@@ -376,6 +380,8 @@ export function InboxLayout({
     selectedConversation?.unread_count_for_assignee ?? 0,
     selectedConversation?.assigned_to_user_id ?? null,
   );
+  // ia.vek CRM-563: a leitura DESTA pessoa também vale no cartão do quadro (não zera a de mais ninguém).
+  useLeituraDaConversa(selectedConversation?.id ?? null);
 
   // Aceita `null`: é o VOLTAR do celular, que limpa a seleção e devolve a lista.
   // É um SUPERCONJUNTO do `handleSelect` do upstream — o tipo dele não aceita
@@ -404,12 +410,10 @@ export function InboxLayout({
   const handleVisibleChange = useCallback((ids: string[]) => setVisibleIds(ids), []);
   const handleFocusReply = useCallback(() => composerRef.current?.focus(), []);
   const handleClaim = useCallback(() => {
-    if (!selectedConversation) return;
-    claim.mutate({
-      conversation_id: selectedConversation.id,
-      expected_assignee: selectedConversation.assigned_to_user_id,
-    });
-  }, [claim, selectedConversation]);
+    // ia.vek CRM-592: a mesma regra do botão (o atalho tomava a conversa de um colega). O vendedor não assume.
+    if (!selectedConversation || ehVendedor || !podeAssumirConversa(selectedConversation)) return;
+    claim.mutate({ conversation_id: selectedConversation.id, expected_assignee: null });
+  }, [claim, selectedConversation, ehVendedor]);
   const handleClose = useCallback(async () => {
     if (!selectedConversation) return;
     // ia.vek v1.5: fechar exige o próximo passo do humano dono da conversa.
@@ -491,6 +495,7 @@ export function InboxLayout({
   // piso do composer (370px), em vez dos 2px que a versão de uma faixa só
   // deixava. Margem de 2px não é margem, é sorte.
   return (
+    <NomesDaEquipeProvider>
     <OpenConversationProvider conversationId={selectedId}>
     <div
       className={cn(
@@ -594,11 +599,17 @@ export function InboxLayout({
           conversa, e só aparece quando há uma.
         */}
         {selectedId && (
-          <div className="flex items-center gap-1 border-b border-border px-1 py-1 md:hidden">
+          // ia.vek CRM-563: até 1279px o painel do lead não cabe ao lado; a porta da Ficha fica à vista até lá.
+          <div
+            className={cn(
+              "flex items-center gap-1 border-b border-border px-1 py-1",
+              selectedConversation ? "xl:hidden" : "md:hidden",
+            )}
+          >
             <Button
               variant="ghost"
               size="sm"
-              className="h-9 gap-1 px-2"
+              className="h-9 gap-1 px-2 md:hidden"
               onClick={() => handleSelect(null)}
             >
               <CaretLeft size={16} />
@@ -639,30 +650,11 @@ export function InboxLayout({
               antesDeEncerrar={(acao) => garantirProximoPasso(selectedConversation, acao)}
             />
             {buscaAberta && (
-              <div className="flex items-center gap-2 border-b border-border px-4 py-1.5">
-                <MagnifyingGlass size={16} className="shrink-0 text-muted-foreground" aria-hidden />
-                <input
-                  type="search"
-                  autoFocus
-                  className="min-w-0 flex-1 bg-transparent py-1 text-sm outline-hidden placeholder:text-muted-foreground"
-                  aria-label={t("Buscar nas mensagens carregadas")}
-                  placeholder={t("Buscar nas mensagens carregadas")}
-                  value={busca.termo}
-                  onChange={(e) => setBusca({ conversaId: busca.conversaId, termo: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") fecharBusca();
-                  }}
-                />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="w-11 shrink-0 px-0 lg:w-8"
-                  aria-label={t("Fechar busca")}
-                  onClick={fecharBusca}
-                >
-                  <X size={16} aria-hidden />
-                </Button>
-              </div>
+              <BuscaNaConversa
+                termo={busca.termo}
+                onTermo={(termo) => setBusca({ conversaId: busca.conversaId, termo })}
+                onFechar={fecharBusca}
+              />
             )}
             <div className="min-h-0 flex-1 overflow-hidden">
               <ChatThread
@@ -765,6 +757,7 @@ export function InboxLayout({
       {dialogoDoProximoPasso}
     </div>
     </OpenConversationProvider>
+    </NomesDaEquipeProvider>
   );
 }
 

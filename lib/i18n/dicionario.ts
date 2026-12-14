@@ -10399,6 +10399,7 @@ export const DICIONARIO: Traducoes = {
   "Recurso não encontrado ou já removido.": { es: "Recurso no encontrado o ya eliminado." },
   "Organização não encontrada.": { es: "Organización no encontrada." },
   "Operação já processada.": { es: "Operación ya procesada." },
+  "Esta conversa já é de outra pessoa. Use o Transferir.": { es: "Esta conversación ya es de otra persona. Usa Transferir." },
   "Outro atendente já assumiu.": { es: "Otro asesor ya lo asumió." },
   "Este caso já foi respondido ou fechado.": { es: "Este caso ya se respondió o se cerró." },
   "Calma — muitas tentativas. Espere alguns segundos.": {

@@ -44,9 +44,9 @@ describe("CRM-536: o painel das 72h sem 'Ações'", () => {
     );
   });
 
-  it("o 'Pedir agendamento' do 'Dados do lead' some SÓ no painel; na Entrada, o CRMSidePanel segue igual", () => {
+  it("o 'Agendar horário' do 'Dados do lead' some SÓ no painel (a barra já tem); na Entrada é de todos que atendem, admin incluído (CRM-563)", () => {
     expect(painel).toContain("<CRMSidePanel conversation={conversa} noQuadro />");
-    expect(lateral).toMatch(/!marcaDireto&&!noQuadro\?<PedirAgendamento/);
+    expect(lateral).toMatch(/podeAtender&&!noQuadro\?<PedirAgendamento rotulo=\{t\("Agendar horário"\)\}/);
     // a Entrada não passa o noQuadro (a referência fixa: o painel lateral dela não muda)
     expect(inbox).not.toMatch(/noQuadro/);
     expect(inbox).not.toMatch(/modo="no-quadro"/);

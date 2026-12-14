@@ -6,6 +6,9 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * `expected_assignee` (optimistic lock). Se 0 linhas → 409 (outro atendente
  * já assumiu).
  *
+ * ia.vek CRM-592 (Rodrigo, 14/12): assumir é só de conversa SEM pessoa dona. Pedir a de um colega
+ * (`expected_assignee` de outra pessoa) é 409: passar de pessoa para pessoa é o Transferir.
+ *
  * G3-01: a mudança de dono acontece via rpc `fn_conversation_assign`
  * (migration 0031), que faz o UPDATE condicional + INSERT do evento em
  * `conversation_assignment_events` (reason='claim') na MESMA transação.
@@ -69,8 +72,12 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     .maybeSingle();
   if (!visivel) return fail("not_found", traduzir("Conversa não encontrada.", authz.user.idioma), 404, { requestId });
 
+  if (input.expected_assignee && input.expected_assignee !== user.id) {
+    return fail("state_conflict", t("Esta conversa já é de outra pessoa. Use o Transferir."), 409, { requestId });
+  }
+
   // Optimistic lock (spec 04 §9.2): expected null/omitido = só assume se livre;
-  // expected uuid = takeover consciente. UPDATE + evento na mesma transação.
+  // expected = eu mesmo = repetir o gesto. UPDATE + evento na mesma transação.
   const { data, error } = await supabase.rpc("fn_conversation_assign", {
     p_organization_id: authz.org.orgId,
     p_conversation_id: id,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -10,6 +10,7 @@ import { PedirAgendamento } from "@/components/iavek/PedirAgendamento";
 import { useClaimConversation } from "@/hooks/inbox/useClaimConversation";
 import { funcaoDaTela } from "@/lib/iavek/funcoes";
 import { esperandoDesde, tempoDeEspera } from "@/lib/iavek/ordem-do-quadro";
+import { BuscaNaConversa } from "@/components/inbox/BuscaNaConversa";
 import { ChatThread } from "@/components/inbox/ChatThread";
 import { CRMSidePanel } from "@/components/inbox/CRMSidePanel";
 import { Composer, type ComposerHandle } from "@/components/inbox/Composer";
@@ -26,7 +27,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { isNotFound } from "@/hooks/inbox/useConversation";
 import type { ConversationWithContact } from "@/hooks/inbox/useConversationsRealtime";
 import { useMarkAsRead } from "@/hooks/inbox/useMarkAsRead";
-import { marcarAbertura, useAberturaDaConversa } from "@/hooks/iavek/useAberturaDaConversa";
+import { useLeituraDaConversa } from "@/hooks/iavek/useAberturaDaConversa";
 import { NomesDaEquipeProvider } from "@/components/iavek/NomesDaEquipe";
 import { OpenConversationProvider } from "@/hooks/notifications/OpenConversationContext";
 import { apiClient } from "@/lib/api/client";
@@ -34,6 +35,7 @@ import { roleAtLeast } from "@/lib/auth/types";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { estadoDaJanela } from "@/lib/channels/janela";
 import { motivoDaJanelaFechada, motivoDoContato } from "@/lib/inbox/motivo-do-envio-bloqueado";
+import { podeAssumirConversa } from "@/lib/inbox/pode-assumir";
 import type { Lead } from "@/lib/types/leads";
 import type { Message as ConversationMensagem } from "@/lib/types/messaging";
 import { CaretLeft, ChatCircle } from "@/lib/ui/icons";
@@ -68,12 +70,15 @@ export function ConversaNoQuadro({
   lead,
   nomeDaEtapa,
   pipelineId,
-  onFechar,
+  onFechar: fecharAJanela,
+  aoSair,
 }: {
   lead: Lead;
   nomeDaEtapa: string;
   pipelineId: string;
   onFechar: () => void;
+  /** CRM-563: avisa, sem travar, quem sai sem próximo passo. Mora no quadro: o aviso vive depois de a janela fechar. */
+  aoSair?: (conversa: ConversationWithContact) => void;
 }) {
   const ehVendedor = funcaoDaTela(useAuth().activeOrg?.interface_settings?.funcao) === "vendedor";
   const t = useT();
@@ -84,6 +89,14 @@ export function ConversaNoQuadro({
   const telefone = lead.contact_phone ? phoneForDisplay(lead.contact_phone) : null;
   const espera = esperandoDesde(lead, nomeDaEtapa);
   const [agoraDaAbertura] = useState(() => Date.now());
+  const conversaAberta = useRef<ConversationWithContact | null>(null);
+  const lembrarConversa = useCallback((c: ConversationWithContact | null) => {
+    conversaAberta.current = c;
+  }, []);
+  const onFechar = () => {
+    if (conversaAberta.current) aoSair?.(conversaAberta.current);
+    fecharAJanela();
+  };
 
   return (
     <Dialog open onOpenChange={(aberto) => !aberto && onFechar()}>
@@ -91,6 +104,10 @@ export function ConversaNoQuadro({
           celular. Era gaveta lateral na v1.8.1. */}
       <DialogContent
         aria-describedby={undefined}
+        // O Esc de dentro da busca fecha a busca (ela mesma cuida), não a janela.
+        onEscapeKeyDown={(e) => {
+          if (e.target instanceof Element && e.target.closest("[data-busca-na-conversa]")) e.preventDefault();
+        }}
         className="flex h-[100dvh] max-h-none w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:rounded-none md:h-[80dvh] md:max-h-[80dvh] md:w-[80vw] md:max-w-[80vw] md:rounded-lg"
         data-testid="conversa-no-quadro"
       >
@@ -137,7 +154,7 @@ export function ConversaNoQuadro({
         </div>
 
         {conversaId ? (
-          <PainelDaConversa key={conversaId} lead={lead} pipelineId={pipelineId} conversaId={conversaId} onAbrirConversa={setConversaEscolhida} />
+          <PainelDaConversa key={conversaId} lead={lead} pipelineId={pipelineId} conversaId={conversaId} onAbrirConversa={setConversaEscolhida} aoCarregar={lembrarConversa} />
         ) : (
           <SemConversa lead={lead} onIniciada={setConversaEscolhida} />
         )}
@@ -154,15 +171,17 @@ function PainelDaConversa({
   pipelineId,
   conversaId,
   onAbrirConversa,
+  aoCarregar,
 }: {
   lead: Lead;
   pipelineId: string;
   conversaId: string;
   onAbrirConversa: (id: string) => void;
+  /** A conversa carregada, para a janela saber de quem a pessoa está saindo. */
+  aoCarregar: (conversa: ConversationWithContact | null) => void;
 }) {
   const t = useT();
   const { user } = useAuth();
-  const qc = useQueryClient();
   const supportReadonly = user.support?.access_mode === "support_readonly";
   // A chave começa por "conversations": toda ação do cabeçalho (assumir,
   // devolver, pausar a IA, fechar) já invalida essa família, e a gaveta
@@ -175,6 +194,16 @@ function PainelDaConversa({
       apiClient.get<{ data: ConversationWithContact }>(`/api/v1/conversations/${conversaId}`).then((r) => r.data),
   });
   const conversa = q.data ?? null;
+  useEffect(() => {
+    aoCarregar(conversa);
+  }, [conversa, aoCarregar]);
+  // CRM-563: a busca dentro da conversa, a mesma da Entrada (`null` = fechada).
+  const [busca, setBusca] = useState<string | null>(null);
+  const botaoBuscaRef = useRef<HTMLButtonElement | null>(null);
+  const fecharBusca = () => {
+    setBusca(null);
+    botaoBuscaRef.current?.focus();
+  };
   const composerRef = useRef<ComposerHandle | null>(null);
   const [respondendo, setRespondendo] = useState<ConversationMensagem | null>(null);
   const { garantir, dialogo } = useProximoPassoObrigatorio();
@@ -189,24 +218,7 @@ function PainelDaConversa({
   // ia.vek v1.9.53: só o RESPONSÁVEL zera o contador; admin, gestor e guardião só visualizam.
   useMarkAsRead(conversa?.id ?? null, conversa?.unread_count_for_assignee ?? 0, conversa?.assigned_to_user_id ?? null);
   // CRM-244 (Fase 2): a leitura DESTA pessoa (não zera a de mais ninguém).
-  useAberturaDaConversa(conversa?.id ?? null);
-
-  // Mensagem nova na conversa (tempo real do ChatThread) atualiza também o
-  // cartão: a prévia e o "sem ler" do quadro moram em ["board", …].
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const desfazer = qc.getQueryCache().subscribe((ev) => {
-      const k = ev.query.queryKey;
-      if (ev.type !== "updated" || k[0] !== "messages" || k[1] !== conversaId) return;
-      if (timer) clearTimeout(timer);
-      // Com a gaveta aberta, o que chega é lido por quem está olhando (CRM-244).
-      timer = setTimeout(() => void marcarAbertura(qc, conversaId), 800);
-    });
-    return () => {
-      desfazer();
-      if (timer) clearTimeout(timer);
-    };
-  }, [qc, conversaId]);
+  useLeituraDaConversa(conversa?.id ?? null);
 
   // A janela vence sozinha com a gaveta aberta — o mesmo relógio da Entrada.
   const [agora, setAgora] = useState(() => new Date());
@@ -251,7 +263,7 @@ function PainelDaConversa({
         <Button variant="outline" size="sm" className="h-11 md:h-8" onClick={() => setPainelAberto((v) => !v)} aria-expanded={painelAberto} data-testid="alternar-ficha-celular">
           {painelAberto ? t("Voltar à conversa") : t("Dados do lead")}
         </Button>
-        {!ehVendedor && !conversa.assigned_to_user_id && conversa.status !== "closed" && (
+        {!ehVendedor && podeAssumirConversa(conversa) && (
           <Button
             size="sm"
             className="h-11 md:h-8"
@@ -281,11 +293,15 @@ function PainelDaConversa({
           antesDeEncerrar={(acao) => garantir(conversa, acao)}
           modo="no-quadro"
           leadId={lead.id}
+          onBuscar={() => (busca === null ? setBusca("") : fecharBusca())}
+          buscaAberta={busca !== null}
+          botaoBuscaRef={botaoBuscaRef}
         />
+        {busca !== null && <BuscaNaConversa termo={busca} onTermo={setBusca} onFechar={fecharBusca} />}
         <div className="min-h-0 flex-1 overflow-hidden">
           <ChatThread
             conversationId={conversa.id}
-            searchTerm=""
+            searchTerm={busca ?? ""}
             provider={provider}
             onResponder={setRespondendo}
             dono={{ userId: conversa.assigned_to_user_id ?? null, nome: conversa.assigned_to_user_name ?? null }}

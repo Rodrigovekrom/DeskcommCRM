@@ -39,6 +39,7 @@ import { usePauseAiAttendance } from "@/hooks/inbox/usePauseAiAttendance";
 import { useAutomaticoAtivo } from "@/hooks/ai/useAutomaticoAtivo";
 import { OwnerBadge } from "@/components/kanban/OwnerBadge";
 import { comandoDaConversa, ROTULO_DO_MOTIVO } from "@/lib/inbox/comando-da-conversa";
+import { podeAssumirConversa } from "@/lib/inbox/pode-assumir";
 import { ReassignDialog } from "@/components/inbox/ReassignDialog";
 import { SnoozeButton } from "@/components/inbox/SnoozeButton";
 import { DialButton } from "@/components/voice/DialButton";
@@ -137,7 +138,8 @@ export function ConversationHeader({
   const phone = c?.phone_number ? phoneForDisplay(c.phone_number) : null;
   const status = conversation.status;
   const isMineAssigned = conversation.assigned_to_user_id === user.id;
-  const isOpen = status === "open" || conversation.assigned_to_user_id == null;
+  // ia.vek CRM-592: conversa de um colega não se toma por aqui (é o Transferir).
+  const podeAssumir = podeAssumirConversa(conversation);
 
   // Marcar/desmarcar pessoal (spec 21, etapa 15 — botão no cabeçalho).
   //
@@ -332,7 +334,7 @@ export function ConversationHeader({
           bloqueio={motivoDoContato(c, t)}
           encerrada={status === "closed"}
         />
-        {isOpen && !ehVendedor && !noQuadro && (
+        {podeAssumir && !ehVendedor && !noQuadro && (
           <Button
             size="sm"
             variant="default"
@@ -345,7 +347,7 @@ export function ConversationHeader({
             onClick={() =>
               claim.mutate({
                 conversation_id: conversation.id,
-                expected_assignee: conversation.assigned_to_user_id,
+                expected_assignee: null,
               })
             }
           >

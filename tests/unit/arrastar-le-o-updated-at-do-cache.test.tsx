@@ -44,6 +44,8 @@ vi.mock("@hello-pangea/dnd", () => ({
 }));
 vi.mock("@/components/kanban/StageColumn", () => ({ StageColumn: () => null }));
 vi.mock("@/components/kanban/LeadDossier", () => ({ LeadDossier: () => null }));
+// CRM-563: o quadro passou a avisar quem sai sem próximo passo, e o aviso lê a sessão.
+vi.mock("@/hooks/auth/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u-1" }, activeOrg: null }) }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
 vi.mock("@/hooks/inbox/useAssignableMembers", () => ({
   useAssignableMembers: () => ({ data: [] }),

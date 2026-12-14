@@ -45,6 +45,7 @@ import { useBulkAction } from "@/hooks/kanban/useBulkAction";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { PROXIMO_PASSO_DA_MENSAGEM_NOVA } from "@/lib/atendimento/proximo-passo-padrao";
+import { roleAtLeast } from "@/lib/auth/types";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 
@@ -558,6 +559,7 @@ export function CRMSidePanel({ conversation, verMaisInicial = false, noQuadro = 
   const { modo_agendamento } = usePerfilDaEmpresa();
   const marcaDireto = ehAdminDaLoja || (modo_agendamento && (activeOrg?.role === "manager"));
   const readonly = user.support?.access_mode === "support_readonly";
+  const podeAtender = roleAtLeast(activeOrg?.role, "agent") && !readonly;
   const localeDaData = useLocaleDeData();
   const t = useT();
   const contact = conversation?.contacts ?? null;
@@ -727,7 +729,8 @@ export function CRMSidePanel({ conversation, verMaisInicial = false, noQuadro = 
       <div className="flex flex-wrap gap-2 text-xs" data-testid="acoes-na-barra">
         {/* ia.vek v1.7.6: só o admin marca; os demais PEDEM o agendamento. */}
         {contactId&&conversation&&marcaDireto?<Link className="underline" href={`/app/agenda?contato=${contactId}&conversa=${conversation.id}`}>{t("Marcar compromisso")}</Link>:null}
-        {contactId&&conversation&&!marcaDireto&&!noQuadro?<PedirAgendamento contactId={contactId} conversationId={conversation.id} leadId={leadAtivoId ?? leads?.[0]?.id ?? null} />:null}
+        {/* CRM-563: "Agendar horário" para todos que atendem, admin incluído, como na barra do quadro. */}
+        {contactId&&conversation&&podeAtender&&!noQuadro?<PedirAgendamento rotulo={t("Agendar horário")} contactId={contactId} conversationId={conversation.id} leadId={leadAtivoId ?? leads?.[0]?.id ?? null} />:null}
         {/* ia.vek v1.7.8: Passar Ficha do lead deste atendimento. */}
         {(() => { const l = (leads ?? []).find((x) => x.id === leadAtivoId) ?? leads?.[0] ?? null; return l && funcaoDaTela(activeOrg?.interface_settings?.funcao) !== "vendedor" ? <PassarFicha leadId={l.id} donoDoLead={(l as { owner_user_id?: string | null }).owner_user_id ?? null} /> : null; })()}
       </div>

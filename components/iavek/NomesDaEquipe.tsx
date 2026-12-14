@@ -1,8 +1,8 @@
 "use client";
 /**
  * ia.vek CRM-244 (Fase 2, teste J): os nomes da equipe para o balão dizer QUEM respondeu.
- * Opcional: sem provedor (a Entrada, os testes) o mapa é vazio e o balão segue "Atendente".
- * O provedor fica na gaveta da conversa do Pipeline, que já tem a lista da equipe.
+ * Opcional: sem provedor (os testes) o mapa é vazio e o balão segue "Atendente".
+ * O provedor fica na gaveta da conversa do Pipeline e, desde o CRM-563, também na Entrada.
  */
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 

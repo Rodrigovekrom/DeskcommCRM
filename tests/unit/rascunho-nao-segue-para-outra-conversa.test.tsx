@@ -64,6 +64,8 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({ user: { id: "u-1", role: "admin" }, activeOrg: { orgId: ORG } }),
   usePermission: () => true,
 }));
+// ia.vek CRM-563: a leitura da pessoa grava no servidor; aqui ela não é o assunto.
+vi.mock("@/hooks/iavek/useAberturaDaConversa", () => ({ useLeituraDaConversa: () => undefined }));
 vi.mock("@/hooks/inbox/useMarkAsRead", () => ({ useMarkAsRead: () => undefined }));
 vi.mock("@/hooks/inbox/useClaimConversation", () => ({
   useClaimConversation: () => ({ mutate: vi.fn(), isPending: false }),
