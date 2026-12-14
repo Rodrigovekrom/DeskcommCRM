@@ -12124,6 +12124,10 @@ export const DICIONARIO: Traducoes = {
   "um cliente": { es: "un cliente" },
   // ia.vek CRM-434 (0652): a gerência respondeu o cliente deste dono.
   "{who} respondeu o seu cliente {lead}": { es: "{who} respondió a tu cliente {lead}" },
+  // ia.vek CRM-560 (0663): o cliente espera resposta (5 min o responsável, 15 min a gerência).
+  "{lead} espera a sua resposta há mais de {min} min": { es: "{lead} espera tu respuesta hace más de {min} min" },
+  "{lead} espera resposta há mais de {min} min": { es: "{lead} espera respuesta hace más de {min} min" },
+  "{lead} espera resposta há mais de {min} min e está sem responsável": { es: "{lead} espera respuesta hace más de {min} min y está sin responsable" },
   // ia.vek CRM-439 (0651): orientações da loja e novidades da versão.
   "Li e entendi": { es: "Leí y entendí" },
   "Novidade da versão {versao}": { es: "Novedad de la versión {versao}" },

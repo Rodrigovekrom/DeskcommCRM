@@ -28,7 +28,7 @@ const OBJETOS = `select
 describe("0652: a volta", () => {
   it("controle: antes, a função e o gatilho existem e o check tem os 24 tipos (ou mais)", () => {
     expect(numero(OBJETOS)).toBe(2);
-    // 24 na 0652; uma migration DEPOIS (a 0661, CRM-440) pode ter acrescentado outros.
+    // 24 na 0652; migrations DEPOIS (a 0661, CRM-440, e a 0663, CRM-560) acrescentam outros.
     expect(tipos().length).toBeGreaterThanOrEqual(24);
     expect(tipos()).toContain("resposta_de_outro");
   });

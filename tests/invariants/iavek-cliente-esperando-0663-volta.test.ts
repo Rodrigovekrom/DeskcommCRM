@@ -1,0 +1,36 @@
+/**
+ * ia.vek CRM-560 (0663): a VOLTA deixa o banco como na 0652 (as 24 do sino, sem a função). A cópia em `fixtures/` tem o MESMO
+ * conteúdo do voltar-0663.sql de operação. Banco só deste arquivo.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { lastLine, sql } from "./gov-helpers";
+
+const tipos = () =>
+  [...sql(`select pg_get_constraintdef(oid) from pg_constraint where conname = 'notificacoes_tipo_check';`).matchAll(/'([^']+)'::text/g)].map((m) => m[1]!);
+const funcoes = () => Number(lastLine(sql(`select count(*) from pg_proc where proname = 'fn_iavek_avisar_cliente_esperando';`)));
+
+describe("0663: ida e volta", () => {
+  it("a volta tira a função, o tipo e os avisos dele; a ida de novo põe tudo, duas vezes sem erro", () => {
+    const antes = tipos();
+    expect(funcoes()).toBe(1);
+    expect(antes).toContain("cliente_esperando");
+    const U = "a5600663-0001-4000-8000-0000000000f1";
+    const ORG = "a5600663-0000-4000-8000-0000000000f0";
+    sql(`insert into auth.users (id, email) values ('${U}', 'c560v@invariant.test');
+      insert into public.organizations (id, slug, legal_name, display_name) values ('${ORG}', 'c560-volta', 'Org volta 0663', 'V');
+      insert into public.notificacoes (organization_id, user_id, tipo, dados) values ('${ORG}', '${U}', 'cliente_esperando', '{}'), ('${ORG}', '${U}', 'resposta_de_outro', '{}');`);
+    sql(readFileSync(join(__dirname, "fixtures", "voltar-0663.sql"), "utf8"));
+    expect(funcoes()).toBe(0);
+    expect(tipos()).toEqual(antes.filter((t) => t !== "cliente_esperando"));
+    expect(lastLine(sql(`select string_agg(tipo, ',') from public.notificacoes where user_id = '${U}';`))).toBe("resposta_de_outro");
+    const ida = readFileSync(join(__dirname, "..", "..", "supabase", "migrations", "20261215000000_0663_iavek_cliente_esperando.sql"), "utf8");
+    sql(ida);
+    sql(ida);
+    expect(funcoes()).toBe(1);
+    expect(tipos()).toEqual(antes);
+  });
+});
