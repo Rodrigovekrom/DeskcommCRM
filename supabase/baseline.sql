@@ -51953,7 +51953,8 @@ create or replace function public.fn_iavek_avisar_cliente_esperando(
   p_org uuid,
   p_desde timestamptz,
   p_corte_5 timestamptz,
-  p_corte_15 timestamptz
+  p_corte_15 timestamptz,
+  p_abertura timestamptz
 )
 returns jsonb
 language plpgsql
@@ -51966,6 +51967,7 @@ declare
   v_padrao uuid;
   v_dono uuid;
   v_lead uuid;
+  v_lead_resp uuid;
   v_empate integer;
   v_resp uuid;
   v_comeco timestamptz;
@@ -51976,8 +51978,14 @@ declare
   v_ao_responsavel integer := 0;
   v_a_gerencia integer := 0;
   v_falhas integer := 0;
+  v_noite boolean;
+  v_lote jsonb := '[]'::jsonb;  -- as esperas da noite: {u, conv, lead, min, para, sem}, gravadas juntas no fim
+  v_avisos jsonb := '[]'::jsonb; -- o que foi gravado, para o push: {user_id, conversation_id | conversas, minutos, para}
+  v_novos jsonb;
+  g record;
 begin
-  if p_org is null or p_desde is null or p_corte_5 is null or p_corte_15 is null or p_corte_15 > p_corte_5 then
+  if p_org is null or p_desde is null or p_corte_5 is null or p_corte_15 is null or p_abertura is null
+     or p_corte_15 > p_corte_5 then
     raise exception 'cliente_esperando: cortes inválidos' using errcode = '22023';
   end if;
   -- uma rodada por loja de cada vez: duas juntas dariam o aviso em dobro.
@@ -52021,6 +52029,7 @@ begin
     begin
       v_esperando := v_esperando + 1;
       v_comeco := c.comeco;
+      v_noite := c.comeco < p_abertura;
       -- o que já foi avisado DESTA espera: nada antes da última resposta (ou do último fechamento) conta.
       v_marco := coalesce(c.marco, '-infinity'::timestamptz);
 
@@ -52047,33 +52056,67 @@ begin
         from public.user_organizations uo
        where uo.organization_id = p_org and uo.revoked_at is null
          and uo.user_id = coalesce(v_dono, c.assigned_to_user_id);
+      -- o cartão só vai no aviso do responsável quando ele É o dono do negócio (Lupa 235638): no empate ou com o dono fora
+      -- da loja, quem recebe é a pessoa da conversa, que pode não ver aquele cartão. A gerência vê todos: lá o cartão fica.
+      v_lead_resp := case when v_resp is not null and v_resp = v_dono then v_lead end;
 
-      if v_resp is not null then
+      if v_resp is not null and v_noite then
+        if not exists (
+           select 1 from public.notificacoes n
+            where n.user_id = v_resp and n.organization_id = p_org and n.created_at > v_marco
+              and n.tipo = 'cliente_esperando'
+              and (n.dados->>'conversation_id' = c.id::text or coalesce(n.dados->'conversas', '[]'::jsonb) ? c.id::text)) then
+          v_lote := v_lote || jsonb_build_object('u', v_resp, 'conv', c.id, 'lead', v_lead_resp, 'min', 5, 'para', 'responsavel', 'sem', false);
+        end if;
+      elsif v_resp is not null then
+        with ins as (
         insert into public.notificacoes (organization_id, user_id, tipo, lead_id, dados)
-        select p_org, v_resp, 'cliente_esperando', v_lead,
+        select p_org, v_resp, 'cliente_esperando', v_lead_resp,
                jsonb_build_object('conversation_id', c.id, 'minutos', 5, 'para', 'responsavel')
          where not exists (
            select 1 from public.notificacoes n
             where n.user_id = v_resp and n.organization_id = p_org and n.created_at > v_marco
-              and n.tipo = 'cliente_esperando' and n.dados->>'conversation_id' = c.id::text);
-        get diagnostics v_n = row_count;
+              and n.tipo = 'cliente_esperando'
+              and (n.dados->>'conversation_id' = c.id::text or coalesce(n.dados->'conversas', '[]'::jsonb) ? c.id::text))
+         returning user_id, dados)
+        select count(*), coalesce(jsonb_agg(jsonb_build_object('user_id', i.user_id) || (i.dados - 'sem_responsavel')), '[]'::jsonb)
+          into v_n, v_novos from ins i;
         v_ao_responsavel := v_ao_responsavel + v_n;
+        v_avisos := v_avisos || v_novos;
       end if;
 
       -- a gerência: aos 15 min; ou já aos 5, quando ninguém cuida.
       if v_resp is null or v_comeco <= p_corte_15 then
         v_destinos := array_remove(v_gerencia, v_resp);
+        if v_noite then
+          v_lote := v_lote || coalesce((
+            select jsonb_agg(jsonb_build_object('u', g2.u, 'conv', c.id, 'lead', v_lead,
+                                                'min', case when v_comeco <= p_corte_15 then 15 else 5 end,
+                                                'para', 'gerencia', 'sem', v_resp is null))
+              from unnest(v_destinos) as g2(u)
+             where not exists (
+               select 1 from public.notificacoes n
+                where n.user_id = g2.u and n.organization_id = p_org and n.created_at > v_marco
+                  and n.tipo = 'cliente_esperando'
+                  and (n.dados->>'conversation_id' = c.id::text or coalesce(n.dados->'conversas', '[]'::jsonb) ? c.id::text))), '[]'::jsonb);
+        else
+        with ins as (
         insert into public.notificacoes (organization_id, user_id, tipo, lead_id, dados)
-        select p_org, g.u, 'cliente_esperando', v_lead,
+        select p_org, gg.u, 'cliente_esperando', v_lead,
                jsonb_build_object('conversation_id', c.id, 'minutos', case when v_comeco <= p_corte_15 then 15 else 5 end,
                                   'para', 'gerencia', 'sem_responsavel', v_resp is null)
-          from unnest(v_destinos) as g(u)
+          from unnest(v_destinos) as gg(u)
          where not exists (
            select 1 from public.notificacoes n
-            where n.user_id = g.u and n.organization_id = p_org and n.created_at > v_marco
-              and n.tipo = 'cliente_esperando' and n.dados->>'conversation_id' = c.id::text);
-        get diagnostics v_n = row_count;
+            where n.user_id = gg.u and n.organization_id = p_org and n.created_at > v_marco
+              and n.tipo = 'cliente_esperando'
+              and (n.dados->>'conversation_id' = c.id::text or coalesce(n.dados->'conversas', '[]'::jsonb) ? c.id::text))
+         returning user_id, dados)
+        select count(*), coalesce(jsonb_agg(jsonb_build_object('user_id', i.user_id) || (i.dados - 'sem_responsavel')), '[]'::jsonb)
+          into v_n, v_novos from ins i;
         v_a_gerencia := v_a_gerencia + v_n;
+        v_avisos := v_avisos || v_novos;
+        end if;
       end if;
     exception when others then
       -- uma conversa com problema não cala as outras. Sem dado de cliente: só o código do erro e o id da conversa.
@@ -52082,12 +52125,39 @@ begin
     end;
   end loop;
 
+  -- as esperas da noite: 1 aviso por pessoa e por 'para' (com 1 só, o aviso normal da conversa).
+  for g in
+    select (x->>'u')::uuid as u, x->>'para' as para, max((x->>'min')::int) as minutos, bool_and((x->>'sem')::boolean) as sem,
+           jsonb_agg(x->'conv' order by x->>'conv') as conversas, (array_agg((x->>'lead')::uuid))[1] as lead, count(*) as n
+      from jsonb_array_elements(v_lote) x
+     group by 1, 2
+  loop
+    begin
+      insert into public.notificacoes (organization_id, user_id, tipo, lead_id, dados)
+      values (p_org, g.u, 'cliente_esperando', case when g.n = 1 then g.lead end,
+              case when g.n = 1
+                then jsonb_build_object('conversation_id', g.conversas->>0, 'minutos', g.minutos, 'para', g.para)
+                     || case when g.para = 'gerencia' then jsonb_build_object('sem_responsavel', g.sem) else '{}'::jsonb end
+                else jsonb_build_object('conversas', g.conversas, 'quantidade', g.n, 'minutos', g.minutos, 'para', g.para,
+                                        'desde_a_abertura', true)
+              end);
+      if g.para = 'responsavel' then v_ao_responsavel := v_ao_responsavel + 1; else v_a_gerencia := v_a_gerencia + 1; end if;
+      v_avisos := v_avisos || case when g.n = 1
+        then jsonb_build_object('user_id', g.u, 'conversation_id', g.conversas->>0, 'minutos', g.minutos, 'para', g.para)
+        else jsonb_build_object('user_id', g.u, 'quantidade', g.n, 'minutos', g.minutos, 'para', g.para) end;
+    exception when others then
+      v_falhas := v_falhas + 1;
+      raise warning 'fn_iavek_avisar_cliente_esperando (0663): SQLSTATE % (aviso da abertura de %)', sqlstate, g.u;
+    end;
+  end loop;
+
   return jsonb_build_object('esperando', v_esperando, 'ao_responsavel', v_ao_responsavel,
-                            'a_gerencia', v_a_gerencia, 'falhas', v_falhas, 'gerentes', cardinality(v_gerencia));
+                            'a_gerencia', v_a_gerencia, 'falhas', v_falhas, 'gerentes', cardinality(v_gerencia),
+                            'avisos', v_avisos);
 end;
 $$;
-revoke execute on function public.fn_iavek_avisar_cliente_esperando(uuid, timestamptz, timestamptz, timestamptz) from public, anon, authenticated;
-grant execute on function public.fn_iavek_avisar_cliente_esperando(uuid, timestamptz, timestamptz, timestamptz) to service_role;
+revoke execute on function public.fn_iavek_avisar_cliente_esperando(uuid, timestamptz, timestamptz, timestamptz, timestamptz) from public, anon, authenticated;
+grant execute on function public.fn_iavek_avisar_cliente_esperando(uuid, timestamptz, timestamptz, timestamptz, timestamptz) to service_role;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --

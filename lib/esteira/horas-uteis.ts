@@ -175,6 +175,12 @@ export function fimDoExpediente(instante: Date, h: HorarioComercial = HORARIO_PA
  * o prazo inteiro. A mensagem que chegou com a loja fechada começa a contar na abertura. Null: não há tanto expediente
  * assim nos últimos dias (loja sem horário).
  */
+/** ia.vek CRM-560: a abertura de hoje (o início da janela do dia), com a loja aberta agora; null fora do expediente. */
+export function inicioDoExpediente(agora: Date, h: HorarioComercial = HORARIO_PADRAO): Date | null {
+  const j = janelaDoDia(agora, h);
+  return j && agora >= j.inicio && agora < j.fim ? j.inicio : null;
+}
+
 export function instanteHaMinutosUteis(agora: Date, minutos: number, h: HorarioComercial = HORARIO_PADRAO): Date | null {
   let restante = minutos * MIN;
   let cursor = agora;

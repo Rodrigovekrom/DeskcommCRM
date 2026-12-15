@@ -157,6 +157,12 @@ export function fraseDaNotificacao(n: NotificacaoDoSino, t: (s: string) => strin
     // ia.vek CRM-560 (0663): o cliente espera resposta. Ao responsável aos 5 min; à gerência aos 15 (ou já aos 5, sem responsável).
     case "cliente_esperando": {
       const minutos = String(n.dados.minutos ?? "—");
+      // as esperas de antes da abertura: 1 aviso só por pessoa, sem nome de cliente.
+      if (Array.isArray(n.dados.conversas)) {
+        return t(n.dados.para !== "gerencia"
+          ? "{n} clientes esperam a sua resposta desde antes da abertura"
+          : "{n} clientes esperam resposta desde antes da abertura").replace("{n}", String(n.dados.quantidade ?? n.dados.conversas.length));
+      }
       if (n.dados.para !== "gerencia") return troca("{lead} espera a sua resposta há mais de {min} min").replace("{min}", minutos);
       return troca(
         n.dados.sem_responsavel === true
@@ -262,7 +268,10 @@ export function SinoPessoal() {
                   : // ia.vek CRM-434 (0652): a conversa EXATA em que a gerência respondeu.
                     typeof n.dados.conversation_id === "string"
                     ? `/app/inbox?id=${n.dados.conversation_id}`
-                    : typeof n.dados.proposta_id === "string"
+                    : // ia.vek CRM-560: o aviso de antes da abertura abre as Não respondidas.
+                      Array.isArray(n.dados.conversas)
+                      ? "/app/inbox"
+                      : typeof n.dados.proposta_id === "string"
                   ? `/app/proposals/${n.dados.proposta_id}`
                   : typeof n.dados.pedido_id === "string"
                     ? "/app/meu-dia"
