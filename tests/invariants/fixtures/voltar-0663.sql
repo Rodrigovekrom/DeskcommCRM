@@ -2,7 +2,7 @@
 -- Ordem: a imagem anterior PRIMEIRO (a nova chama a função a cada minuto; sem ela, a rotina só registra erro).
 -- O que se PERDE: os avisos 'cliente_esperando' já gravados (o check de volta não os aceita). Nenhum lead, conversa ou mensagem muda.
 begin;
-drop function if exists public.fn_iavek_avisar_cliente_esperando(uuid, timestamptz, timestamptz, timestamptz);
+drop function if exists public.fn_iavek_avisar_cliente_esperando(uuid, timestamptz, timestamptz, timestamptz, timestamptz);
 delete from public.notificacoes where tipo = 'cliente_esperando';
 alter table public.notificacoes drop constraint if exists notificacoes_tipo_check;
 alter table public.notificacoes add constraint notificacoes_tipo_check check (tipo in (

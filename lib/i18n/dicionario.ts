@@ -12123,6 +12123,13 @@ export const DICIONARIO: Traducoes = {
   "{lead} espera a sua resposta há mais de {min} min": { es: "{lead} espera tu respuesta hace más de {min} min" },
   "{lead} espera resposta há mais de {min} min": { es: "{lead} espera respuesta hace más de {min} min" },
   "{lead} espera resposta há mais de {min} min e está sem responsável": { es: "{lead} espera respuesta hace más de {min} min y está sin responsable" },
+  "{n} clientes esperam a sua resposta desde antes da abertura": { es: "{n} clientes esperan tu respuesta desde antes de la apertura" },
+  "{n} clientes esperam resposta desde antes da abertura": { es: "{n} clientes esperan respuesta desde antes de la apertura" },
+  "{n} clientes esperando resposta": { es: "{n} clientes esperando respuesta" },
+  "Desde antes da abertura. Toque para ver as não respondidas.": { es: "Desde antes de la apertura. Toca para ver las no respondidas." },
+  "Cliente esperando a sua resposta": { es: "Cliente esperando tu respuesta" },
+  "Cliente esperando resposta": { es: "Cliente esperando respuesta" },
+  "Há mais de {min} min sem resposta. Toque para abrir a conversa.": { es: "Hace más de {min} min sin respuesta. Toca para abrir la conversación." },
   // ia.vek CRM-439 (0651): orientações da loja e novidades da versão.
   "Li e entendi": { es: "Leí y entendí" },
   "Novidade da versão {versao}": { es: "Novedad de la versión {versao}" },

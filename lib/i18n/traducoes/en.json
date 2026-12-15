@@ -9178,5 +9178,12 @@
   "Ok": "Ok",
   "{lead} espera a sua resposta há mais de {min} min": "{lead} has been waiting for your reply for over {min} min",
   "{lead} espera resposta há mais de {min} min": "{lead} has been waiting for a reply for over {min} min",
-  "{lead} espera resposta há mais de {min} min e está sem responsável": "{lead} has been waiting for a reply for over {min} min and has no one assigned"
+  "{lead} espera resposta há mais de {min} min e está sem responsável": "{lead} has been waiting for a reply for over {min} min and has no one assigned",
+  "{n} clientes esperam a sua resposta desde antes da abertura": "{n} customers have been waiting for your reply since before opening",
+  "{n} clientes esperam resposta desde antes da abertura": "{n} customers have been waiting for a reply since before opening",
+  "{n} clientes esperando resposta": "{n} customers waiting for a reply",
+  "Desde antes da abertura. Toque para ver as não respondidas.": "Since before opening. Tap to see the unanswered ones.",
+  "Cliente esperando a sua resposta": "Customer waiting for your reply",
+  "Cliente esperando resposta": "Customer waiting for a reply",
+  "Há mais de {min} min sem resposta. Toque para abrir a conversa.": "Over {min} min without a reply. Tap to open the conversation."
 }
