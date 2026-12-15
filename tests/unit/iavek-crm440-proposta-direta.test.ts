@@ -42,19 +42,21 @@ describe("CRM-440: o aviso à gerência", () => {
     expect(fraseDaNotificacao(n, (s) => s)).toBe("Vendedor Teste enviou a proposta de Cliente Teste ao cliente");
   });
 
-  it("a 0661 só ACRESCENTA: os 24 tipos da 0652, na ordem, mais o novo", () => {
+  it("a 0661 só ACRESCENTA: os 24 tipos da 0652, na ordem, mais o novo e a UNIÃO com a 0662 e a 0663 (Maestro 133859)", () => {
     const antes = tipos("supabase/migrations/20261123140000_0652_iavek_resposta_de_outro.sql");
     expect(antes).toHaveLength(24);
     const depois = tipos("supabase/migrations/20261213200000_0661_iavek_proposta_enviada_pelo_vendedor.sql");
-    expect(depois).toEqual([...antes, NOVO]);
+    expect(depois).toEqual([...antes, NOVO, "venda_desfeita", "cliente_esperando"]);
     expect(tipos("supabase/baseline.sql")).toEqual(expect.arrayContaining(depois));
   });
 
-  it("a volta devolve exatamente a lista da 0652, e apaga os avisos do tipo ANTES de recriar o check", () => {
+  it("a volta tira SÓ o tipo novo (a lista da 0652 mais os da união), e apaga os avisos do tipo ANTES de recriar o check", () => {
     const volta = ler("tests/invariants/fixtures/voltar-0661.sql");
-    expect(tipos("tests/invariants/fixtures/voltar-0661.sql")).toEqual(
-      tipos("supabase/migrations/20261123140000_0652_iavek_resposta_de_outro.sql"),
-    );
+    expect(tipos("tests/invariants/fixtures/voltar-0661.sql")).toEqual([
+      ...tipos("supabase/migrations/20261123140000_0652_iavek_resposta_de_outro.sql"),
+      "venda_desfeita",
+      "cliente_esperando",
+    ]);
     const apaga = volta.indexOf(`delete from public.notificacoes where tipo = '${NOVO}'`);
     expect(apaga).toBeGreaterThan(0);
     expect(apaga).toBeLessThan(volta.indexOf("add constraint notificacoes_tipo_check"));

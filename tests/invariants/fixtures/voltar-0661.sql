@@ -28,7 +28,10 @@ alter table public.notificacoes add constraint notificacoes_tipo_check check (ti
   'agendamento_no_seu_lead',
   'orientacao_da_loja',
   'novidade_da_versao',
-  'resposta_de_outro'
+  'resposta_de_outro',
+  -- ia.vek (Maestro 133859): a UNIÃO dos tipos do sino da 77 (0661/0662) e da 560 (0663); em qualquer ordem de publicação, nenhum pacote derruba os tipos do outro.
+  'venda_desfeita',
+  'cliente_esperando'
 ));
 notify pgrst, 'reload schema';
 commit;

@@ -41,7 +41,9 @@ alter table public.notificacoes add constraint notificacoes_tipo_check check (ti
   -- ia.vek CRM-440 (migration 0661): o vendedor enviou a proposta direto ao cliente; a gerência é avisada.
   'proposta_enviada_pelo_vendedor',
   -- ia.vek CRM-492 (migration 0662): o vendedor desfez uma venda dele; a gerência é avisada.
-  'venda_desfeita'
+  'venda_desfeita',
+  -- ia.vek (Maestro 133859): a UNIÃO dos tipos do sino da 77 (0661/0662) e da 560 (0663); em qualquer ordem de publicação, nenhum pacote derruba os tipos do outro.
+  'cliente_esperando'
 ));
 
 -- ---- 1. a trava: o DONO também tira do Vendido, só o lead dele e com motivo ----

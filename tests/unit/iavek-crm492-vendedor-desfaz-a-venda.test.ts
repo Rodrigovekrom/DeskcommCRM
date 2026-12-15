@@ -87,11 +87,12 @@ describe("0662: migration, baseline e volta dizem a mesma coisa", () => {
     expect(volta).not.toMatch(/delete from public\.crm_lead_activities/);
   });
 
-  it("o check do sino só cresce: os da 0661 mais 'venda_desfeita'", () => {
+  it("o check do sino é a UNIÃO (Maestro 133859): a 0662 repete a lista da 0661, com 'venda_desfeita' e 'cliente_esperando'", () => {
     const antes = tipos("supabase/migrations/20261213200000_0661_iavek_proposta_enviada_pelo_vendedor.sql");
-    expect(tipos(MIG)).toEqual([...antes, "venda_desfeita"]);
+    expect(tipos(MIG)).toEqual(antes);
+    expect(tipos(MIG)).toEqual(expect.arrayContaining(["venda_desfeita", "cliente_esperando", "proposta_enviada_pelo_vendedor"]));
     expect(tipos("supabase/baseline.sql")).toEqual(expect.arrayContaining(tipos(MIG)));
-    expect(tipos(VOLTA)).toEqual(antes);
+    expect(tipos(VOLTA)).toEqual(antes.filter((t) => t !== "venda_desfeita"));
   });
 
   it("o registro no histórico não está num bloco que engole erro; o aviso do sino está", () => {
