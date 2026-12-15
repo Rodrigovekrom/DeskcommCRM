@@ -76,7 +76,7 @@ const FALHAS_ANTES_DE_SAIR = new Set([
   "pre_go_live_indisponivel",
   "proposal_not_sent",
 ]);
-/** `waha_400`, `datafy_422: …`, `zernio_send_failed: 403 …`. O 408 é falta de resposta, não recusa. */
+/** A recusa 4xx do canal (`<canal>_400`, `<canal>_422: …`, `<canal>_send_failed: 403 …`). O 408 é falta de resposta, não recusa. */
 const RECUSA_DO_CANAL = /^[a-z]+(?:_[a-z]+)*(?:_|: )4(?!08)\d\d(?!\d)/;
 
 const naoSaiuComCerteza = (m: MensagemDaProposta) =>

@@ -214,6 +214,18 @@ const KNOWN_DEBT: { reason: string; files: string[] }[] = [
       "a cópia de tela na fonte deixar de nomear o provider.",
     files: ["lib/i18n/dicionario.ts"],
   },
+  {
+    reason:
+      "ia.vek (CRM-599, Lupa 202916/125255): fixture com o formato REAL do erro de " +
+      "cada canal, para provar que a classificação da falha do envio da proposta " +
+      "(`RECUSA_DO_CANAL` em lib/propostas/desfecho-do-envio.ts) reconhece o texto " +
+      "verdadeiro que o canal devolve; uma constante neutra provaria só o regex " +
+      "contra ele mesmo. Sai quando o erro vier normalizado pelo adapter.",
+    files: [
+      "app/api/v1/cron/proposta-travada/route.test.ts",
+      "app/api/v1/proposals/[id]/send/route.test.ts",
+    ],
+  },
 ];
 
 const DEBT = new Set(KNOWN_DEBT.flatMap((g) => g.files));
