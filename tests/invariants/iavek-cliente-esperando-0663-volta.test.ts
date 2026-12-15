@@ -11,6 +11,10 @@ import { lastLine, sql } from "./gov-helpers";
 
 const tipos = () =>
   [...sql(`select pg_get_constraintdef(oid) from pg_constraint where conname = 'notificacoes_tipo_check';`).matchAll(/'([^']+)'::text/g)].map((m) => m[1]!);
+// O check é um CONJUNTO: a ordem dos tipos no texto depende de qual migration o escreveu por último (a 77 grava a união com
+// 'cliente_esperando' antes de 'proposta_enviada_pelo_vendedor'; a 0663, no fim). No Pack 1 (v1.9.78) o baseline traz a ordem da 77
+// e a 0663 reaplicada traz a dela: mesmos 27 tipos, outra ordem (CI 49579466622). Por isso compara ordenado.
+const ordenados = (l: string[]) => [...l].sort();
 const funcoes = () => Number(lastLine(sql(`select count(*) from pg_proc where proname = 'fn_iavek_avisar_cliente_esperando';`)));
 
 describe("0663: ida e volta", () => {
@@ -25,12 +29,12 @@ describe("0663: ida e volta", () => {
       insert into public.notificacoes (organization_id, user_id, tipo, dados) values ('${ORG}', '${U}', 'cliente_esperando', '{}'), ('${ORG}', '${U}', 'resposta_de_outro', '{}');`);
     sql(readFileSync(join(__dirname, "fixtures", "voltar-0663.sql"), "utf8"));
     expect(funcoes()).toBe(0);
-    expect(tipos()).toEqual(antes.filter((t) => t !== "cliente_esperando"));
+    expect(ordenados(tipos())).toEqual(ordenados(antes.filter((t) => t !== "cliente_esperando")));
     expect(lastLine(sql(`select string_agg(tipo, ',') from public.notificacoes where user_id = '${U}';`))).toBe("resposta_de_outro");
     const ida = readFileSync(join(__dirname, "..", "..", "supabase", "migrations", "20261215000000_0663_iavek_cliente_esperando.sql"), "utf8");
     sql(ida);
     sql(ida);
     expect(funcoes()).toBe(1);
-    expect(tipos()).toEqual(antes);
+    expect(ordenados(tipos())).toEqual(ordenados(antes));
   });
 });
