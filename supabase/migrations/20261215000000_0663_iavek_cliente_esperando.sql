@@ -54,7 +54,10 @@ alter table public.notificacoes add constraint notificacoes_tipo_check check (ti
   -- ia.vek CRM-434 (migration 0652): um gerente ou admin respondeu o cliente deste dono.
   'resposta_de_outro',
   -- ia.vek CRM-560 (migration 0663): o cliente espera resposta há 5 min (o responsável) ou 15 min (a gerência).
-  'cliente_esperando'
+  'cliente_esperando',
+  -- ia.vek (Maestro 133859): a UNIÃO dos tipos do sino da 77 (0661/0662) e da 560 (0663); em qualquer ordem de publicação, nenhum pacote derruba os tipos do outro.
+  'proposta_enviada_pelo_vendedor',
+  'venda_desfeita'
 ));
 
 -- ---- 2. a rodada de uma loja ----
