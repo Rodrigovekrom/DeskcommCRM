@@ -65,7 +65,11 @@ describe("o tempo real recarrega SÓ o quadro (item 3: a cascata de consultas)",
     expect(s.match(/invalidateQueries\(\{ queryKey \}\)/g)).toBeNull();
     // v1.9.51 (aba escondida): os 3 caminhos do tempo real passam por recarregar(), que invalida SÓ este quadro (exact)
     expect((s.match(/invalidateQueries\(\{ queryKey, exact: true(, refetchType: "none")? \}\)/g) ?? []).length).toBe(2);
-    expect((s.match(/^\s+recarregar\(\);$/gm) ?? []).length).toBe(3);
+    // economia de dados (a2): os 3 caminhos do tempo real (a leva, o evento sem agrupamento, a conversa) passam por
+    // atualizarCartoes(), que pede só os cartões; as 5 saídas dele para o quadro inteiro são recarregar() (exact): a
+    // aba escondida, o plano inteiro, a rota falhando, a etapa mudando e a mutação que não termina (Lupa 115452).
+    expect((s.match(/[ )]atualizarCartoes\(/g) ?? []).length).toBe(3);
+    expect((s.match(/^\s+recarregar\(\);$/gm) ?? []).length).toBe(5);
   });
   it("a faixa sem dono segue recarregando quando o quadro recarrega (pelo próprio efeito)", () => {
     const s = readFileSync("app/app/pipeline/_client.tsx", "utf8");

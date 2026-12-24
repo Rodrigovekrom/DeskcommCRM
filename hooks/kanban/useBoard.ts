@@ -9,6 +9,7 @@ import { apiClient } from "@/lib/api/client";
 import type { BoardData } from "@/lib/kanban/types";
 import { assinaturaDosLeads, INTERVALO_DA_REDE_DO_QUADRO_MS } from "@/lib/kanban/assinatura-do-quadro";
 import { liberarDepoisDoQuadro } from "@/lib/iavek/vez-do-quadro";
+import { aplicarCartoes, idsDosContatos, planejarLeva } from "@/lib/kanban/cartoes-do-quadro";
 
 /**
  * Fetch board via API route (NOT direct supabase-js).
@@ -18,13 +19,20 @@ import { liberarDepoisDoQuadro } from "@/lib/iavek/vez-do-quadro";
  * and PostgREST returns PGRST116. Routing through /api/v1/pipelines/[id]/board
  * uses the server-side cookie reader, identical to every other authed query.
  */
-function urlDoQuadro(pipelineId: string, escopo?: EscopoDoQuadro, verComo?: string | null, so?: "assinatura"): string {
+function urlDoQuadro(
+  pipelineId: string,
+  escopo?: EscopoDoQuadro,
+  verComo?: string | null,
+  so?: "assinatura",
+  ids?: readonly string[],
+): string {
   const params = new URLSearchParams();
   if (escopo) {
     params.set("escopo", escopo);
     if (verComo) params.set("ver_como", verComo);
   }
   if (so) params.set("so", so);
+  if (ids && ids.length > 0) params.set("ids", ids.join(","));
   const q = params.toString();
   return `/api/v1/pipelines/${pipelineId}/board${q ? `?${q}` : ""}`;
 }
@@ -37,6 +45,22 @@ async function fetchBoard(pipelineId: string, escopo?: EscopoDoQuadro, verComo?:
     return (res as { data: BoardData }).data;
   }
   return res as unknown as BoardData;
+}
+
+/**
+ * ia.vek economia de dados (a2): SÓ os cartões `ids`, pela MESMA rota e pelos MESMOS parâmetros do quadro (escopo, ver
+ * como): a mesma sessão e os mesmos filtros por construção. O id que não volta saiu da vista de quem pede.
+ */
+async function fetchCartoesDoQuadro(
+  pipelineId: string,
+  escopo: EscopoDoQuadro | undefined,
+  verComo: string | null | undefined,
+  ids: readonly string[],
+): Promise<BoardData> {
+  const res = await apiClient.get<{ data: BoardData }>(urlDoQuadro(pipelineId, escopo, verComo, undefined, ids));
+  const corpo = (res && typeof res === "object" && "data" in res ? (res as { data: BoardData }).data : res) as BoardData;
+  if (!corpo || !Array.isArray(corpo.leads) || !Array.isArray(corpo.stages)) throw new Error("quadro: cartões sem formato");
+  return corpo;
 }
 
 /**
@@ -121,6 +145,13 @@ export interface OpcoesDoQuadro {
   esperar?: boolean;
 }
 
+/**
+ * ia.vek economia de dados (a2), Lupa 115452: com uma mutação em curso, a resposta dos cartões espera e o pedido é
+ * refeito (no máximo TENTATIVAS_COM_MUTACAO vezes; depois, o quadro inteiro).
+ */
+export const ESPERA_COM_MUTACAO_MS = 1_000;
+export const TENTATIVAS_COM_MUTACAO = 5;
+
 /** ia.vek v1.9.51 (Lupa 012629): o quadro apagado ao voltar a aba solta o clique depois disto, mesmo sem resposta. */
 export const TETO_DO_BLOQUEIO_MS = 8_000;
 
@@ -137,6 +168,9 @@ export function useBoard(pipelineId: string | null, opcoes: OpcoesDoQuadro = {})
   );
   const agrupador = useRef<ReturnType<typeof setTimeout> | null>(null);
   const soEcoNaLeva = useRef(false);
+  // ia.vek economia de dados (a2): os ids da leva (e se algum evento veio sem id), para pedir só esses cartões.
+  const idsNaLeva = useRef<Set<string>>(new Set());
+  const semIdNaLeva = useRef(false);
 
   /**
    * ia.vek v1.9.51 (Maestro 011542, CPU): com a aba ESCONDIDA, o evento do tempo real só MARCA o quadro como velho
@@ -181,6 +215,82 @@ export function useBoard(pipelineId: string | null, opcoes: OpcoesDoQuadro = {})
   }, [qc, pipelineId, escopo, verComo]);
 
   /**
+   * ia.vek economia de dados (a2), desenho 3104248c: a leva do tempo real pede SÓ os cartões que mudaram, e não o
+   * quadro inteiro (~8 MB puxados pelo app a cada recarga). O evento só diz QUAL id olhar; o cartão vem da rota de
+   * sessão, nunca do `payload.new`. Volta à recarga inteira (`recarregar`, com a regra da aba escondida) quando:
+   *   - a aba está escondida (marca o quadro como velho; ao voltar, 1 recarga inteira, como já era);
+   *   - o plano pede (id que não está na tela, evento sem id, mais de 50 ids, sem quadro);
+   *   - o quadro inteiro já está a caminho (ele é que manda; o React Query o recomeça, como antes);
+   *   - a rota dos cartões falhou, ou o funil e as etapas mudaram (estrutural).
+   * Os pedidos de cartões vão em FILA (um de cada vez): a resposta mais velha nunca chega depois da mais nova. Se um
+   * quadro inteiro chegou ou saiu enquanto os cartões vinham, ele começou DEPOIS do evento e já traz a mudança: os
+   * cartões não entram por cima dele.
+   * (Lupa 115452) Com uma MUTAÇÃO em curso (o arrasto, a edição otimista do cartão), a resposta dos cartões NÃO entra:
+   * ela foi lida antes do commit e desfaria o otimismo (o cartão voltaria à etapa velha sob o cursor, e com o updated_at
+   * velho o 2º arrasto daria 409). O `useMoveCard.onMutate` cancela a recarga inteira em voo pelo mesmo motivo. O
+   * pedido é refeito depois de ESPERA_COM_MUTACAO_MS (a mudança do evento não se perde); depois de
+   * TENTATIVAS_COM_MUTACAO, o quadro inteiro.
+   */
+  const cargasInteiras = useRef(0);
+  const filaDosCartoes = useRef<Promise<void>>(Promise.resolve());
+  const esperasComMutacao = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const atualizarCartoes = useCallback(
+    (ids: Iterable<string>, semId = false) => {
+      const pedirCartoes = (lista: string[], tentativa: number) => {
+        filaDosCartoes.current = filaDosCartoes.current.then(async () => {
+          if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+            recarregar();
+            return;
+          }
+          const plano = planejarLeva(qc.getQueryData<BoardData>(queryKey), lista, semId);
+          if (plano.tipo === "inteiro" || qc.isFetching({ queryKey, exact: true }) > 0) {
+            recarregar();
+            return;
+          }
+          const depoisDaMutacao = () => {
+            if (tentativa >= TENTATIVAS_COM_MUTACAO) {
+              recarregar();
+              return;
+            }
+            const espera = setTimeout(() => {
+              esperasComMutacao.current.delete(espera);
+              pedirCartoes(lista, tentativa + 1);
+            }, ESPERA_COM_MUTACAO_MS);
+            esperasComMutacao.current.add(espera);
+          };
+          if (qc.isMutating() > 0) {
+            depoisDaMutacao();
+            return;
+          }
+          const cargas = cargasInteiras.current;
+          let resposta: BoardData;
+          try {
+            resposta = await fetchCartoesDoQuadro(pipelineId as string, escopo, verComo, plano.ids);
+          } catch {
+            recarregar();
+            return;
+          }
+          if (cargasInteiras.current !== cargas || qc.isFetching({ queryKey, exact: true }) > 0) return;
+          if (qc.isMutating() > 0) {
+            depoisDaMutacao();
+            return;
+          }
+          const atual = qc.getQueryData<BoardData>(queryKey);
+          const junto = atual ? aplicarCartoes(atual, plano.ids, resposta) : null;
+          if (!junto) {
+            recarregar();
+            return;
+          }
+          qc.setQueryData<BoardData>(queryKey, junto);
+        });
+      };
+      pedirCartoes([...ids], 0);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a chave é derivada de pipelineId/escopo/verComo
+    [qc, pipelineId, escopo, verComo, recarregar],
+  );
+
+  /**
    * Cards que acabaram de mudar POR EVENTO REMOTO — o pulso da Wave 3.
    *
    * Só entra aqui o que veio de fora: a própria ação já tem feedback (o card se
@@ -193,7 +303,12 @@ export function useBoard(pipelineId: string | null, opcoes: OpcoesDoQuadro = {})
 
   const query = useQuery({
     queryKey,
-    queryFn: () => fetchBoard(pipelineId as string, escopo, verComo),
+    queryFn: async () => {
+      const quadro = await fetchBoard(pipelineId as string, escopo, verComo);
+      // ia.vek economia de dados (a2): conta as cargas INTEIRAS, para os cartões em voo não entrarem por cima delas.
+      cargasInteiras.current += 1;
+      return quadro;
+    },
     enabled: !!pipelineId && !esperar,
   });
   // ia.vek v1.9.26: o board chegou (ou falhou): os pedidos que não desenham o cartão seguem.
@@ -221,18 +336,25 @@ export function useBoard(pipelineId: string | null, opcoes: OpcoesDoQuadro = {})
         // local-echo (~1 s), no MESMO lead, numa leva só de ecos; o quadro se corrige no próximo evento (ou ao voltar a
         // aba). É a mesma janela que o pulso já aceita. Quem mexer aqui: não alongue a folga sem rever isto.
         const eco = !!leadId && ehEcoLocal(leadId);
+        if (leadId) idsNaLeva.current.add(leadId);
+        else semIdNaLeva.current = true;
         if (!agrupador.current) {
           soEcoNaLeva.current = eco;
           agrupador.current = setTimeout(() => {
             agrupador.current = null;
+            const ids = idsNaLeva.current;
+            const semId = semIdNaLeva.current;
+            idsNaLeva.current = new Set();
+            semIdNaLeva.current = false;
             if (soEcoNaLeva.current) return;
-            recarregar();
+            // ia.vek economia de dados (a2): só os cartões da leva (o id desconhecido pede o quadro inteiro).
+            atualizarCartoes(ids, semId);
           }, agruparEventosMs);
         } else if (!eco) {
           soEcoNaLeva.current = false;
         }
       } else {
-        recarregar();
+        atualizarCartoes(leadId ? [leadId] : [], !leadId);
       }
 
       // Janela, não marca gasta por evento: uma ação minha chega aqui em DUAS
@@ -268,7 +390,7 @@ export function useBoard(pipelineId: string | null, opcoes: OpcoesDoQuadro = {})
       );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a chave é derivada de pipelineId/escopo
-    [qc, pipelineId, escopo, agruparEventosMs, recarregar],
+    [qc, pipelineId, escopo, agruparEventosMs, recarregar, atualizarCartoes],
   );
 
   // O STATUS DO CANAL NÃO PODE SER DESCARTADO. `useRealtimeChannel` calcula
@@ -310,6 +432,8 @@ export function useBoard(pipelineId: string | null, opcoes: OpcoesDoQuadro = {})
     );
   }, [query.data]);
   const agrupadorDaConversa = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // ia.vek economia de dados (a2): os contatos da leva de conversas; ao fim dela, só os cartões desses contatos.
+  const contatosNaLeva = useRef<Set<string>>(new Set());
   const aoMudarAConversa = useCallback(
     (payload: unknown) => {
       const nova = (payload as { new?: { id?: string; contact_id?: string | null } } | null)?.new;
@@ -322,14 +446,19 @@ export function useBoard(pipelineId: string | null, opcoes: OpcoesDoQuadro = {})
           atual ? { ...atual, leads: aplicarConversaNoQuadro(atual.leads, conversa) } : atual,
         );
       }
+      contatosNaLeva.current.add(nova.contact_id);
       if (agrupadorDaConversa.current) return;
       agrupadorDaConversa.current = setTimeout(() => {
         agrupadorDaConversa.current = null;
-        recarregar();
+        const contatos = contatosNaLeva.current;
+        contatosNaLeva.current = new Set();
+        // ia.vek economia de dados (a2): a reconciliação pede só os cartões dos contatos da leva, não o quadro inteiro.
+        const ids = idsDosContatos(qc.getQueryData<BoardData>(queryKey), contatos);
+        if (ids.length > 0) atualizarCartoes(ids);
       }, Math.max(agruparEventosMs, 30_000));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a chave é derivada de pipelineId/escopo
-    [qc, pipelineId, escopo, agruparEventosMs, recarregar],
+    [qc, pipelineId, escopo, agruparEventosMs, recarregar, atualizarCartoes],
   );
   useRealtimeChannel({
     name: pipelineId && orgDoQuadro ? `kanban-conversas-${pipelineId}${escopo ? `-${escopo}` : ""}` : "kanban-conversas-disabled",
@@ -350,9 +479,12 @@ export function useBoard(pipelineId: string | null, opcoes: OpcoesDoQuadro = {})
   // do unmount e o React reclama (e o Map de timers vaza).
   useEffect(() => {
     const pendentes = timers.current;
+    const esperas = esperasComMutacao.current;
     return () => {
       for (const t of pendentes.values()) clearTimeout(t);
       pendentes.clear();
+      for (const t of esperas) clearTimeout(t);
+      esperas.clear();
       if (agrupador.current) clearTimeout(agrupador.current);
     };
   }, []);

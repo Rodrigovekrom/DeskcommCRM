@@ -33,6 +33,7 @@ import type { LeadCandidate } from "@/lib/leads/active-lead";
 import { anexarDadosDoContato, type LinhaDoContatoNoQuadro } from "@/lib/kanban/dados-do-contato";
 import { assinaturaDeContagem } from "@/lib/kanban/assinatura-do-quadro";
 import { SELECT_DO_QUADRO } from "@/lib/kanban/colunas-do-quadro";
+import { lerIdsPedidos } from "@/lib/kanban/cartoes-do-quadro";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { createClient } from "@/lib/supabase/server";
 import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
@@ -539,6 +540,14 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // função (a mesma sessão e RLS, o mesmo funil, etapas, lado e contatos pessoais) e, no lugar das páginas de leads
   // com `*` e das leituras que completam o cartão, conta no banco e lê só o maior updated_at (tamanho fixo).
   const soAssinatura = req.nextUrl.searchParams.get("so") === "assinatura";
+  // ia.vek economia de dados (a2), desenho 3104248c: `?ids=a,b,...` (até 50) são SÓ esses cartões, para o tempo real
+  // atualizar o cartão que mudou sem reler o quadro. Passa pela MESMA função, com o MESMO recorte (sessão e RLS, funil,
+  // arquivado, carteira, lado, contato pessoal) e as MESMAS leituras que completam o cartão; o único acréscimo é o
+  // `.in("id", ids)` na consulta dos leads. O id pedido que não volta saiu da vista de quem pede.
+  const idsPedidos = lerIdsPedidos(req.nextUrl.searchParams.get("ids"));
+  if (idsPedidos === "invalido" || (idsPedidos !== null && soAssinatura)) {
+    return fail("validation_error", t("Parâmetros inválidos."), 422, { requestId });
+  }
   // ia.vek v1.9.3: na carteira, o LADO de quem pede (SDR ou vendedor) recorta
   // as etapas. A função vem do vínculo desta organização.
   // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): a carteira do SDR
@@ -560,6 +569,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       // `lado` continua recortando as etapas mais abaixo; o filtro de dono é o mesmo para os dois.
       consultaDeLeads = consultaDeLeads.eq("owner_user_id", user.id);
     }
+    if (idsPedidos) consultaDeLeads = consultaDeLeads.in("id", idsPedidos);
     return consultaDeLeads.order("position_in_stage").order("id").range(de, ate);
   };
 
