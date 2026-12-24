@@ -31,6 +31,7 @@ import {
 } from "@/lib/leads/next-action";
 import type { LeadCandidate } from "@/lib/leads/active-lead";
 import { anexarDadosDoContato, type LinhaDoContatoNoQuadro } from "@/lib/kanban/dados-do-contato";
+import { assinaturaDeContagem } from "@/lib/kanban/assinatura-do-quadro";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { createClient } from "@/lib/supabase/server";
 import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
@@ -533,6 +534,10 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // pool pequeno, cada carga do quadro (e cada evento do tempo real) deixa de
   // ler o funil inteiro para ler só a carteira de quem pede.
   const soMinhaCarteira = req.nextUrl.searchParams.get("escopo") === "carteira";
+  // ia.vek economia de dados (c), desenho 3104248c: `?so=assinatura` é a rede de segurança do quadro. Passa pela MESMA
+  // função (a mesma sessão e RLS, o mesmo funil, etapas, lado e contatos pessoais) e, no lugar das páginas de leads
+  // com `*` e das leituras que completam o cartão, conta no banco e lê só o maior updated_at (tamanho fixo).
+  const soAssinatura = req.nextUrl.searchParams.get("so") === "assinatura";
   // ia.vek v1.9.3: na carteira, o LADO de quem pede (SDR ou vendedor) recorta
   // as etapas. A função vem do vínculo desta organização.
   // ia.vek v1.9.75 (Rodrigo 08/12, 'só o responsável vê'): a carteira do SDR
@@ -575,7 +580,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       .eq("pipeline_id", pipelineId)
       .eq("is_archived", false)
       .order("position"),
-    todasAsPaginas<Lead>(paginaDeLeads as never).then(
+    (soAssinatura ? Promise.resolve([] as Lead[]) : todasAsPaginas<Lead>(paginaDeLeads as never)).then(
       (lidos) => ({ leads: lidos, leadsErr: null as { message: string } | null }),
       (erro: unknown) => ({ leads: [] as Lead[], leadsErr: { message: erro instanceof Error ? erro.message : String(erro) } }),
     ),
@@ -600,6 +605,16 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       (pessoais.length === 0 || l.contact_id === null || !pessoais.includes(l.contact_id)) &&
       (lado === null || idsVisiveis.has(l.stage_id)),
   );
+  if (soAssinatura) {
+    const assinatura = await assinaturaNoBanco(supabase, {
+      pipelineId,
+      donoUserId: soMinhaCarteira ? user.id : null,
+      etapasDoLado: lado === null ? null : [...idsVisiveis],
+      pessoais,
+    });
+    if (assinatura.error) return fail("internal_error", assinatura.error, 500, { requestId });
+    return ok({ assinatura: assinatura.valor }, { requestId });
+  }
 
   // ia.vek v1.9.25: as leituras que completam o cartão são INDEPENDENTES (cada uma junta
   // campos próprios ao mesmo lead) e corriam uma depois da outra: cada ida ao banco somava. Agora
@@ -658,6 +673,40 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   };
 
   return ok(board, { requestId });
+}
+
+/**
+ * ia.vek economia de dados (c): a assinatura do quadro CONTADA no banco, com os MESMOS recortes de `leadsVisiveis`
+ * no GET acima, um a um (o teste iavek-economia-c-assinatura-da-rota cobra a igualdade nos 4 papéis):
+ *   - `.eq("pipeline_id")` e `.neq("status", "archived")`: os da `paginaDeLeads`;
+ *   - o dono, na carteira: o mesmo `.eq("owner_user_id", user.id)`;
+ *   - o lado: `idsVisiveis.has(l.stage_id)` vira `.in("stage_id", idsVisiveis)`, só com lado;
+ *   - o contato pessoal: `contact_id === null || !pessoais.includes(contact_id)` vira o mesmo `or`, só com pessoais.
+ * Pela sessão (RLS), nunca pelo cliente de serviço. Devolve `<contagem>:<maior updated_at>`, como `assinaturaDosLeads`.
+ */
+async function assinaturaNoBanco(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  recorte: { pipelineId: string; donoUserId: string | null; etapasDoLado: string[] | null; pessoais: string[] },
+): Promise<{ valor: string; error: string | null }> {
+  const consulta = (colunas: string, opcoes?: { count: "exact"; head: true }) => {
+    let q = supabase
+      .from("crm_leads")
+      .select(colunas, opcoes)
+      .eq("pipeline_id", recorte.pipelineId)
+      .neq("status", "archived");
+    if (recorte.donoUserId) q = q.eq("owner_user_id", recorte.donoUserId);
+    if (recorte.etapasDoLado) q = q.in("stage_id", recorte.etapasDoLado);
+    if (recorte.pessoais.length > 0) q = q.or(`contact_id.is.null,contact_id.not.in.(${recorte.pessoais.join(",")})`);
+    return q;
+  };
+  const [contagem, maior] = await Promise.all([
+    consulta("id", { count: "exact", head: true }),
+    consulta("updated_at").order("updated_at", { ascending: false, nullsFirst: false }).limit(1),
+  ]);
+  if (contagem.error) return { valor: "", error: contagem.error.message };
+  if (maior.error) return { valor: "", error: maior.error.message };
+  const ultimo = ((maior.data ?? []) as Array<{ updated_at?: string | null }>)[0]?.updated_at ?? null;
+  return { valor: assinaturaDeContagem(contagem.count ?? 0, ultimo), error: null };
 }
 
 /**

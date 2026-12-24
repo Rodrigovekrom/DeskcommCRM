@@ -53,6 +53,15 @@ interface Opts<T> {
   ultimaEntrega: RefObject<number | null>;
   /** De quanto em quanto tempo conferir. */
   intervaloMs?: number;
+  /**
+   * ia.vek economia de dados (c), desenho 3104248c: a assinatura do SERVIDOR, lida por uma rota leve. Com ela, a rede
+   * pergunta primeiro "mudou?" e só relê o dado inteiro se a assinatura do servidor for diferente da que está na tela
+   * (no quadro, o dado inteiro era ~8 MB puxados pelo app a cada conferência). Tem de ser calculada como `assinatura`.
+   * Se a rota leve falhar, a rede relê o dado inteiro, como antes (curar vem antes de economizar).
+   * Só o TIMER usa a busca leve: a VOLTA À ABA relê o dado inteiro, como antes (o socket cai em aba de fundo, e a
+   * assinatura não vê a mudança só da conversa). Sem ela (as outras telas), nada muda.
+   */
+  buscarAssinatura?: () => Promise<string>;
   enabled?: boolean;
 }
 
@@ -71,6 +80,7 @@ export function useRefetchDeSeguranca<T>({
   ultimaEntrega,
   intervaloMs = 45_000,
   enabled = true,
+  buscarAssinatura,
 }: Opts<T>): RefetchDeSeguranca {
   const qc = useQueryClient();
   const [estado, setEstado] = useState<RefetchDeSeguranca>({
@@ -90,8 +100,30 @@ export function useRefetchDeSeguranca<T>({
     assinaturaRef.current = assinatura;
   }, [assinatura]);
 
-  const verificar = useCallback(async () => {
+  // A busca leve também por ref: quem chama passa uma função nova a cada render, e ela não pode recriar o `verificar`
+  // (o que reiniciaria o timer, o defeito medido na medida zero: a rede só disparava 45 s depois do ÚLTIMO render).
+  const buscarAssinaturaRef = useRef(buscarAssinatura);
+  useEffect(() => {
+    buscarAssinaturaRef.current = buscarAssinatura;
+  }, [buscarAssinatura]);
+
+  const verificar = useCallback(async (origem: "timer" | "volta") => {
     const antes = assinaturaRef.current(qc.getQueryData<T>(queryKey));
+
+    const leve = origem === "timer" ? buscarAssinaturaRef.current : undefined;
+    let igualAoServidor = false;
+    if (leve) {
+      try {
+        igualAoServidor = (await leve()) === antes;
+      } catch {
+        igualAoServidor = false;
+      }
+    }
+    if (igualAoServidor) {
+      // O servidor tem o que a tela tem: nada a reler, nada perdido.
+      setEstado((prev) => ({ ...prev, ultimaVerificacao: Date.now() }));
+      return;
+    }
 
     await qc.refetchQueries({ queryKey, exact: true });
 
@@ -129,14 +161,14 @@ export function useRefetchDeSeguranca<T>({
     // ia.vek v1.9.51 (Maestro 214930): com a aba ESCONDIDA, o intervalo não vai ao banco; a volta à aba refaz na hora
     // (o `aoVoltar` abaixo), então a tela nunca fica velha para quem olha.
     const timer = setInterval(() => {
-      if (document.visibilityState !== "hidden") void verificar();
+      if (document.visibilityState !== "hidden") void verificar("timer");
     }, intervaloMs);
 
     // AO VOLTAR PARA A ABA, imediatamente: é o momento em que o usuário mais
     // acredita no que vê, e é justamente quando a tela pode estar mais velha —
     // o socket cai em aba de fundo e ninguém avisa.
     const aoVoltar = () => {
-      if (document.visibilityState === "visible") void verificar();
+      if (document.visibilityState === "visible") void verificar("volta");
     };
     document.addEventListener("visibilitychange", aoVoltar);
     return () => {

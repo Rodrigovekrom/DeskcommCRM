@@ -1,12 +1,13 @@
 "use client";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ehEcoLocal } from "@/lib/kanban/local-echo";
 import { useRealtimeChannel } from "@/hooks/realtime/useRealtimeChannel";
 import { aplicarConversaNoQuadro } from "@/lib/iavek/ordem-do-quadro";
 import { useRefetchDeSeguranca } from "@/hooks/realtime/useRefetchDeSeguranca";
 import { apiClient } from "@/lib/api/client";
 import type { BoardData } from "@/lib/kanban/types";
+import { assinaturaDosLeads, INTERVALO_DA_REDE_DO_QUADRO_MS } from "@/lib/kanban/assinatura-do-quadro";
 import { liberarDepoisDoQuadro } from "@/lib/iavek/vez-do-quadro";
 
 /**
@@ -17,16 +18,37 @@ import { liberarDepoisDoQuadro } from "@/lib/iavek/vez-do-quadro";
  * and PostgREST returns PGRST116. Routing through /api/v1/pipelines/[id]/board
  * uses the server-side cookie reader, identical to every other authed query.
  */
+function urlDoQuadro(pipelineId: string, escopo?: EscopoDoQuadro, verComo?: string | null, so?: "assinatura"): string {
+  const params = new URLSearchParams();
+  if (escopo) {
+    params.set("escopo", escopo);
+    if (verComo) params.set("ver_como", verComo);
+  }
+  if (so) params.set("so", so);
+  const q = params.toString();
+  return `/api/v1/pipelines/${pipelineId}/board${q ? `?${q}` : ""}`;
+}
+
 async function fetchBoard(pipelineId: string, escopo?: EscopoDoQuadro, verComo?: string | null): Promise<BoardData> {
-  const res = await apiClient.get<{ data: BoardData }>(
-    `/api/v1/pipelines/${pipelineId}/board${escopo ? `?escopo=${escopo}${verComo ? `&ver_como=${verComo}` : ""}` : ""}`,
-  );
+  const res = await apiClient.get<{ data: BoardData }>(urlDoQuadro(pipelineId, escopo, verComo));
   // apiClient unwraps { data, meta } envelope already in some helpers;
   // ours returns the parsed JSON literally. Handle both shapes safely.
   if (res && typeof res === "object" && "data" in res) {
     return (res as { data: BoardData }).data;
   }
   return res as unknown as BoardData;
+}
+
+/**
+ * ia.vek economia de dados (c): a assinatura do quadro no SERVIDOR, pelos MESMOS parâmetros do quadro (escopo, ver como)
+ * e pela mesma rota, para os filtros serem os mesmos por construção. ~bytes, em vez do quadro inteiro.
+ */
+async function fetchAssinaturaDoQuadro(pipelineId: string, escopo?: EscopoDoQuadro, verComo?: string | null): Promise<string> {
+  const res = await apiClient.get<{ data: { assinatura: string } }>(urlDoQuadro(pipelineId, escopo, verComo, "assinatura"));
+  const corpo = res && typeof res === "object" && "data" in res ? (res as { data: { assinatura?: unknown } }).data : res;
+  const assinatura = (corpo as { assinatura?: unknown } | null)?.assinatura;
+  if (typeof assinatura !== "string") throw new Error("quadro: assinatura sem formato");
+  return assinatura;
 }
 
 /**
@@ -105,7 +127,14 @@ export const TETO_DO_BLOQUEIO_MS = 8_000;
 export function useBoard(pipelineId: string | null, opcoes: OpcoesDoQuadro = {}) {
   const qc = useQueryClient();
   const { escopo, agruparEventosMs = 0, verComo = null, esperar = false } = opcoes;
-  const queryKey = escopo ? [...chaveDaCarteira(pipelineId), verComo] : chaveDoQuadro(pipelineId);
+  // ia.vek economia de dados (c), desenho 3104248c (Lupa 010018): a chave ESTÁVEL entre renders. Era um array novo a
+  // cada render, o que recriava o `verificar` da rede de segurança e reiniciava o timer dela: MEDIDO na medida zero, o
+  // quadro inteiro era relido a cada 76 s ou 108 s (45 s depois do último redesenho), não a cada 45 s. Com o intervalo
+  // de minutos, sem esta chave estável a rede NUNCA dispararia numa tela que redesenha (quadro congelado calado).
+  const queryKey = useMemo(
+    () => (escopo ? [...chaveDaCarteira(pipelineId), verComo] : [...chaveDoQuadro(pipelineId)]),
+    [pipelineId, escopo, verComo],
+  );
   const agrupador = useRef<ReturnType<typeof setTimeout> | null>(null);
   const soEcoNaLeva = useRef(false);
 
@@ -333,17 +362,13 @@ export function useBoard(pipelineId: string | null, opcoes: OpcoesDoQuadro = {})
   // conserta. A assinatura é a contagem de leads mais o maior `updated_at`: é
   // sensível a exatamente o que o canal deveria ter trazido (lead novo, lead
   // movido, lead editado) e barata de calcular a cada verificação.
+  // ia.vek economia de dados (c): a rede pergunta a assinatura ao servidor (rota leve) e só relê o quadro inteiro se
+  // ela for diferente da tela; e confere a cada INTERVALO_DA_REDE_DO_QUADRO_MS, não a cada 45 s.
   const seguranca = useRefetchDeSeguranca<BoardData>({
     queryKey,
-    assinatura: (d) => {
-      const leads = d?.leads ?? [];
-      let maior = "";
-      for (const l of leads) {
-        const u = (l as { updated_at?: string }).updated_at ?? "";
-        if (u > maior) maior = u;
-      }
-      return `${leads.length}:${maior}`;
-    },
+    assinatura: (d) => assinaturaDosLeads(d?.leads as Array<{ updated_at?: string | null }> | undefined),
+    buscarAssinatura: () => fetchAssinaturaDoQuadro(pipelineId as string, escopo, verComo),
+    intervaloMs: INTERVALO_DA_REDE_DO_QUADRO_MS,
     ultimaEntrega,
     enabled: !!pipelineId,
   });

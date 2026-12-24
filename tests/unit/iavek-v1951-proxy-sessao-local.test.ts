@@ -48,8 +48,9 @@ describe("a fronteira: o proxy local, as rotas pela rede (a revogação na hora)
 describe("aba escondida não vai ao banco (Maestro 214930, item 2)", () => {
   it("a rede de segurança do quadro pula o intervalo com a aba escondida e refaz ao voltar", () => {
     const s = readFileSync("hooks/realtime/useRefetchDeSeguranca.ts", "utf8");
-    expect(s).toContain('if (document.visibilityState !== "hidden") void verificar();');
-    expect(s).toContain('if (document.visibilityState === "visible") void verificar();');
+    // economia de dados (c): o verificar diz de onde vem (o timer usa a assinatura leve; a volta relê o quadro inteiro)
+    expect(s).toContain('if (document.visibilityState !== "hidden") void verificar("timer");');
+    expect(s).toContain('if (document.visibilityState === "visible") void verificar("volta");');
   });
   it("a conferência do modo suporte também", () => {
     const s = readFileSync("hooks/auth/AuthProvider.tsx", "utf8");
