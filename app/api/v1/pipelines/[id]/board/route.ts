@@ -32,6 +32,7 @@ import {
 import type { LeadCandidate } from "@/lib/leads/active-lead";
 import { anexarDadosDoContato, type LinhaDoContatoNoQuadro } from "@/lib/kanban/dados-do-contato";
 import { assinaturaDeContagem } from "@/lib/kanban/assinatura-do-quadro";
+import { SELECT_DO_QUADRO } from "@/lib/kanban/colunas-do-quadro";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { createClient } from "@/lib/supabase/server";
 import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
@@ -549,9 +550,10 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // ia.vek v1.9.14: o quadro lê em páginas. Sem isso, acima do teto de linhas do
   // servidor os últimos cartões somem da tela sem aviso nenhum. Ordem estável com `id`.
   const paginaDeLeads = (de: number, ate: number) => {
+    // ia.vek economia de dados (a1): só as colunas que o cartão usa (lib/kanban/colunas-do-quadro.ts), não `*`.
     let consultaDeLeads = supabase
       .from("crm_leads")
-      .select("*")
+      .select(SELECT_DO_QUADRO)
       .eq("pipeline_id", pipelineId)
       .neq("status", "archived");
     if (soMinhaCarteira) {
