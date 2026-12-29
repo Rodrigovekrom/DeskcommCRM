@@ -128,6 +128,10 @@ CRONS="
 30 3 * * *|120|api/v1/cron/kb-conversations-batch
 15 4 * * *|60|api/v1/cron/sync-model-catalog
 40 4 * * *|120|api/v1/cron/data-retention
+# ia.vek CRM-534: a ligação vencida e o aviso velho do sino expiram. Uma vez ao dia,
+# de madrugada (03:10 em SP), longe da poda das 4h40. Sem os prazos no ambiente, a
+# rota responde 'desligado' sem ler o banco.
+10 6 * * *|120|api/v1/cron/vencidas-expiram
 0 8 * * *|60|api/v1/cron/proposal-expiry
 30 8 * * *|60|api/v1/cron/proposal-promised-not-created
 0 6 * * 0|60|api/v1/cron/proposal-acceptance-rate

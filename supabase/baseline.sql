@@ -52159,6 +52159,90 @@ $$;
 revoke execute on function public.fn_iavek_avisar_cliente_esperando(uuid, timestamptz, timestamptz, timestamptz, timestamptz) from public, anon, authenticated;
 grant execute on function public.fn_iavek_avisar_cliente_esperando(uuid, timestamptz, timestamptz, timestamptz, timestamptz) to service_role;
 
+-- ---- ia.vek: a ligação vencida e o aviso velho do sino expiram (migration 0666, CRM-534) ----
+-- Ver o cabeçalho de supabase/migrations/20261229170000_0666_iavek_vencidas_expiram.sql.
+create or replace function public.fn_iavek_expirar_vencidas(
+  p_org uuid,
+  p_ligacao_dias integer,
+  p_sino_dias integer,
+  p_lote integer default 500
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_lote integer := least(greatest(coalesce(p_lote, 500), 1), 5000);
+  v_ligacoes integer := 0;
+  v_linhas integer := 0;
+  v_sino integer := 0;
+begin
+  if p_org is null then
+    raise exception 'expirar_vencidas: p_org é obrigatório';
+  end if;
+
+  if coalesce(p_ligacao_dias, 0) > 0 then
+    with alvo as (
+      select t.id, t.status
+        from public.crm_tasks t
+       where t.organization_id = p_org
+         and t.status in ('pending', 'in_progress')
+         and t.source_kind like 'ligacao:%'
+         and t.lead_id is not null
+         and t.due_date is not null
+         and t.due_date < now() - make_interval(days => p_ligacao_dias)
+       order by t.due_date
+       limit v_lote
+       for update skip locked
+    ), expiradas as (
+      update public.crm_tasks t
+         set status = 'cancelled',
+             cancelada_motivo = 'expirou'
+        from alvo
+       where t.id = alvo.id
+      returning t.id, t.organization_id, t.lead_id, t.contact_id, t.title, t.source_kind, t.due_date, alvo.status as status_antes
+    ), log as (
+      insert into public.crm_lead_activities
+        (organization_id, lead_id, contact_id, source_module, source_id, type, actor_kind, reason, payload, metadata, performed_at)
+      select e.organization_id, e.lead_id, e.contact_id, 'tarefas', e.id, 'task_cancelled', 'rule',
+             'Ligação expirou: vencida há mais de ' || p_ligacao_dias || ' dias sem registro',
+             jsonb_build_object('motivo', 'expirou', 'ligacao', e.source_kind, 'titulo', left(e.title, 200), 'vencia_em', e.due_date,
+                                'status_antes', e.status_antes),
+             jsonb_build_object('origem', 'expira_0666'), now()
+        from expiradas e
+      returning 1
+    )
+    select (select count(*) from expiradas), (select count(*) from log) into v_ligacoes, v_linhas;
+  end if;
+
+  if coalesce(p_sino_dias, 0) > 0 then
+    with alvo as (
+      select n.id
+        from public.notificacoes n
+       where n.organization_id = p_org
+         and n.lida_em is null
+         and n.created_at < now() - make_interval(days => p_sino_dias)
+       order by n.created_at
+       limit v_lote
+       for update skip locked
+    ), expirados as (
+      update public.notificacoes n
+         set lida_em = now(),
+             dados = coalesce(n.dados, '{}'::jsonb) || jsonb_build_object('expirou', true)
+        from alvo
+       where n.id = alvo.id
+      returning 1
+    )
+    select count(*) into v_sino from expirados;
+  end if;
+
+  return jsonb_build_object('ligacoes', v_ligacoes, 'linhas_do_tempo', v_linhas, 'sino', v_sino, 'lote', v_lote);
+end;
+$$;
+revoke execute on function public.fn_iavek_expirar_vencidas(uuid, integer, integer, integer) from public, anon, authenticated;
+grant execute on function public.fn_iavek_expirar_vencidas(uuid, integer, integer, integer) to service_role;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

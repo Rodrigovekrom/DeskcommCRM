@@ -508,6 +508,14 @@ const schema = z.object({
    */
   NOTIFICACOES_RETENTION_DAYS: z.string().optional().default(""),
   /**
+   * ia.vek CRM-534 (0666): a ligação da esteira vencida há mais destes dias sem registro EXPIRA (cancelada com o motivo
+   * 'expirou' e uma linha na linha do tempo do lead). Vazio ou 0 = desligado. Quem interpreta é
+   * `lib/iavek/vencidas-expiram.ts`; a rota é /api/v1/cron/vencidas-expiram.
+   */
+  IAVEK_LIGACAO_EXPIRA_DIAS: z.string().optional().default(""),
+  /** ia.vek CRM-534 (0666): o aviso do sino NÃO LIDO há mais destes dias conta como lido (marca 'expirou'). Vazio ou 0 = desligado. */
+  IAVEK_SINO_EXPIRA_DIAS: z.string().optional().default(""),
+  /**
    * Candidatos ao golden set (migration 0428, issue #1695): rótulo de near-miss
    * e de divergência, sem texto de cliente. `z.string()` pela MESMA razão das
    * irmãs acima — quem interpreta é `lib/retencao/politica.ts`. Padrão 90, piso
