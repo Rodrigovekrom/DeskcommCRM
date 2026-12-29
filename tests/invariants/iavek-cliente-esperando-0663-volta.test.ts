@@ -15,6 +15,11 @@ const tipos = () =>
 // 'cliente_esperando' antes de 'proposta_enviada_pelo_vendedor'; a 0663, no fim). No Pack 1 (v1.9.78) o baseline traz a ordem da 77
 // e a 0663 reaplicada traz a dela: mesmos 27 tipos, outra ordem (CI 49579466622). Por isso compara ordenado.
 const ordenados = (l: string[]) => [...l].sort();
+// ia.vek CRM-534 (0667): tipos que migrations DEPOIS da 0663 acrescentam ao check. A volta e a ida da 0663 gravam a lista
+// FIXA dela (a fixture é cópia do voltar-0663.sql de operação e a migration já está em produção: nenhuma das duas se edita),
+// então esses tipos saem nas duas. Na operação, isso quer dizer: voltar a 0663 com a 0667 no ar pede o voltar-0667 ANTES.
+const DEPOIS_DA_0663 = ["ligacoes_expiradas_semana"];
+const semOsDeDepois = (l: string[]) => l.filter((t) => !DEPOIS_DA_0663.includes(t));
 const funcoes = () => Number(lastLine(sql(`select count(*) from pg_proc where proname = 'fn_iavek_avisar_cliente_esperando';`)));
 
 describe("0663: ida e volta", () => {
@@ -29,12 +34,12 @@ describe("0663: ida e volta", () => {
       insert into public.notificacoes (organization_id, user_id, tipo, dados) values ('${ORG}', '${U}', 'cliente_esperando', '{}'), ('${ORG}', '${U}', 'resposta_de_outro', '{}');`);
     sql(readFileSync(join(__dirname, "fixtures", "voltar-0663.sql"), "utf8"));
     expect(funcoes()).toBe(0);
-    expect(ordenados(tipos())).toEqual(ordenados(antes.filter((t) => t !== "cliente_esperando")));
+    expect(ordenados(tipos())).toEqual(ordenados(semOsDeDepois(antes).filter((t) => t !== "cliente_esperando")));
     expect(lastLine(sql(`select string_agg(tipo, ',') from public.notificacoes where user_id = '${U}';`))).toBe("resposta_de_outro");
     const ida = readFileSync(join(__dirname, "..", "..", "supabase", "migrations", "20261215000000_0663_iavek_cliente_esperando.sql"), "utf8");
     sql(ida);
     sql(ida);
     expect(funcoes()).toBe(1);
-    expect(ordenados(tipos())).toEqual(ordenados(antes));
+    expect(ordenados(tipos())).toEqual(ordenados(semOsDeDepois(antes)));
   });
 });
