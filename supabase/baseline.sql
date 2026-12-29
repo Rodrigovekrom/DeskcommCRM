@@ -52243,6 +52243,74 @@ $$;
 revoke execute on function public.fn_iavek_expirar_vencidas(uuid, integer, integer, integer) from public, anon, authenticated;
 grant execute on function public.fn_iavek_expirar_vencidas(uuid, integer, integer, integer) to service_role;
 
+-- ---- ia.vek: o resumo semanal à gerência das ligações que expiraram (migration 0667, CRM-534) ----
+-- Ver o cabeçalho de supabase/migrations/20261229180000_0667_iavek_resumo_semanal_das_expiradas.sql.
+-- (o tipo novo do sino entra NO LUGAR, no bloco único do notificacoes_tipo_check, mais abaixo)
+
+-- ---- 2. o resumo de uma loja ----
+create or replace function public.fn_iavek_resumo_das_expiradas(
+  p_org uuid,
+  p_desde timestamptz,
+  p_ate timestamptz
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_n integer;
+  v_gerencia uuid[];
+  v_avisos integer := 0;
+begin
+  if p_org is null or p_desde is null or p_ate is null or p_ate <= p_desde then
+    raise exception 'resumo_das_expiradas: org e janela [desde, ate) são obrigatórios';
+  end if;
+  if not pg_try_advisory_xact_lock(hashtextextended('iavek_resumo_das_expiradas:' || p_org::text, 667)) then
+    return jsonb_build_object('em_curso', true);
+  end if;
+
+  select count(distinct a.source_id) into v_n
+    from public.crm_lead_activities a
+   where a.organization_id = p_org
+     and a.type = 'task_cancelled'
+     and a.metadata->>'origem' = 'expira_0666'
+     and a.performed_at >= p_desde and a.performed_at < p_ate;
+  if v_n = 0 then
+    return jsonb_build_object('expiradas', 0, 'avisos', 0);
+  end if;
+
+  -- a gerência: a mesma régua da 0663
+  select array_agg(uo.user_id) into v_gerencia
+    from public.user_organizations uo
+   where uo.organization_id = p_org and uo.revoked_at is null
+     and uo.interface_settings->>'funcao' in ('gerente', 'apoio');
+  if v_gerencia is null then
+    select array_agg(uo.user_id) into v_gerencia
+      from public.user_organizations uo
+     where uo.organization_id = p_org and uo.revoked_at is null
+       and uo.role in ('manager', 'admin')
+       and coalesce(uo.interface_settings->>'funcao', '') not in ('sdr', 'sdr_followup', 'suporte', 'vendedor', 'analista_ficha');
+  end if;
+
+  with novos as (
+    insert into public.notificacoes (organization_id, user_id, tipo, dados)
+    select p_org, g, 'ligacoes_expiradas_semana',
+           jsonb_build_object('quantidade', v_n, 'semana_de', p_desde, 'semana_ate', p_ate)
+      from unnest(coalesce(v_gerencia, '{}'::uuid[])) g
+     where not exists (
+       select 1 from public.notificacoes n
+        where n.organization_id = p_org and n.user_id = g and n.tipo = 'ligacoes_expiradas_semana'
+          and (n.dados->>'semana_de')::timestamptz = p_desde)
+    returning 1
+  )
+  select count(*) into v_avisos from novos;
+  return jsonb_build_object('expiradas', v_n, 'avisos', v_avisos);
+end;
+$$;
+revoke execute on function public.fn_iavek_resumo_das_expiradas(uuid, timestamptz, timestamptz) from public, anon, authenticated;
+grant execute on function public.fn_iavek_resumo_das_expiradas(uuid, timestamptz, timestamptz) to service_role;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -54435,7 +54503,9 @@ alter table public.notificacoes add constraint notificacoes_tipo_check check (ti
   -- ia.vek CRM-492 (migration 0662): o vendedor desfez uma venda dele; a gerência é avisada.
   'venda_desfeita',
   -- ia.vek (Maestro 133859): a UNIÃO dos tipos do sino da 77 (0661/0662) e da 560 (0663); em qualquer ordem de publicação, nenhum pacote derruba os tipos do outro.
-  'cliente_esperando'
+  'cliente_esperando',
+  -- ia.vek CRM-534 (migration 0667): o resumo semanal à gerência das ligações que expiraram (0666).
+  'ligacoes_expiradas_semana'
 ));
 
 

@@ -9189,6 +9189,8 @@
   "Falha ao corrigir a venda.": "Could not correct the sale.",
   "Ok": "Ok",
   "{lead} espera a sua resposta há mais de {min} min": "{lead} has been waiting for your reply for over {min} min",
+  "1 ligação expirou sem registro na semana passada": "1 call expired without a log last week",
+  "{n} ligações expiraram sem registro na semana passada": "{n} calls expired without a log last week",
   "{lead} espera resposta há mais de {min} min": "{lead} has been waiting for a reply for over {min} min",
   "{lead} espera resposta há mais de {min} min e está sem responsável": "{lead} has been waiting for a reply for over {min} min and has no one assigned",
   "{n} clientes esperam a sua resposta desde antes da abertura": "{n} customers have been waiting for your reply since before opening",

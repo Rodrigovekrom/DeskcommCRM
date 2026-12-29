@@ -170,6 +170,13 @@ export function fraseDaNotificacao(n: NotificacaoDoSino, t: (s: string) => strin
           : "{lead} espera resposta há mais de {min} min",
       ).replace("{min}", minutos);
     }
+    // ia.vek CRM-534 (0667): o resumo semanal à gerência das ligações que expiraram sem registro (só a contagem).
+    case "ligacoes_expiradas_semana": {
+      const q = Number(n.dados.quantidade ?? 0);
+      return q === 1
+        ? t("1 ligação expirou sem registro na semana passada")
+        : t("{n} ligações expiraram sem registro na semana passada").replace("{n}", String(q));
+    }
     // ia.vek CRM-439 (0651): a orientação da gerência e a novidade da versão (o texto mora no comunicado).
     case "orientacao_da_loja":
       return t("Orientação da loja: {titulo}").replace("{titulo}", String(n.dados.titulo ?? "—"));

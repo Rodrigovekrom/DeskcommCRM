@@ -12126,6 +12126,8 @@ export const DICIONARIO: Traducoes = {
   "{who} respondeu o seu cliente {lead}": { es: "{who} respondió a tu cliente {lead}" },
   // ia.vek CRM-560 (0663): o cliente espera resposta (5 min o responsável, 15 min a gerência).
   "{lead} espera a sua resposta há mais de {min} min": { es: "{lead} espera tu respuesta hace más de {min} min" },
+  "1 ligação expirou sem registro na semana passada": { es: "1 llamada venció sin registro la semana pasada" },
+  "{n} ligações expiraram sem registro na semana passada": { es: "{n} llamadas vencieron sin registro la semana pasada" },
   "{lead} espera resposta há mais de {min} min": { es: "{lead} espera respuesta hace más de {min} min" },
   "{lead} espera resposta há mais de {min} min e está sem responsável": { es: "{lead} espera respuesta hace más de {min} min y está sin responsable" },
   "{n} clientes esperam a sua resposta desde antes da abertura": { es: "{n} clientes esperan tu respuesta desde antes de la apertura" },

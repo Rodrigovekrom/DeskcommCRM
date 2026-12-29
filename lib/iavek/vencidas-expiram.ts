@@ -8,6 +8,16 @@
  * rastro no log: o lado seguro de um prazo mal escrito é não expirar nada.
  */
 
+/**
+ * ia.vek CRM-534 (0667): a janela do resumo semanal à gerência: os 7 dias (UTC) antes do dia da rodada, [desde, ate).
+ * Em UTC porque a loja não guarda fuso; a rodada é segunda de manhã e a janela cobre a semana anterior inteira.
+ */
+export function janelaDaSemana(agora: Date): { desde: string; ate: string } {
+  const ate = new Date(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), agora.getUTCDate()));
+  const desde = new Date(ate.getTime() - 7 * 24 * 60 * 60 * 1000);
+  return { desde: desde.toISOString(), ate: ate.toISOString() };
+}
+
 /** Um lote por chamada; a função do banco aceita de 1 a 5000. */
 export const LOTE_DA_EXPIRACAO = 500;
 /** Teto de chamadas por loja numa rodada: o acúmulo drena em dias, sem rodada sem fim. */

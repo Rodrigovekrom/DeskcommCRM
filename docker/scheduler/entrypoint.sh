@@ -132,6 +132,9 @@ CRONS="
 # de madrugada (03:10 em SP), longe da poda das 4h40. Sem os prazos no ambiente, a
 # rota responde 'desligado' sem ler o banco.
 10 6 * * *|120|api/v1/cron/vencidas-expiram
+# ia.vek CRM-534 (0667): o resumo semanal à gerência das ligações que expiraram.
+# Segunda às 11:00 UTC (08:00 em SP); a janela são os 7 dias (UTC) antes do dia.
+0 11 * * 1|60|api/v1/cron/vencidas-resumo-semanal
 0 8 * * *|60|api/v1/cron/proposal-expiry
 30 8 * * *|60|api/v1/cron/proposal-promised-not-created
 0 6 * * 0|60|api/v1/cron/proposal-acceptance-rate
