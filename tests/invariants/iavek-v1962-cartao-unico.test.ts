@@ -205,16 +205,23 @@ describe("v1.9.62 (Lupa 202834): a varredura idempotente das tarefas de ANTES da
       SQL_VARRER_TAREFAS_DA_PASSAGEM.replaceAll("$1", `'${GOV_ORG}'`).replaceAll("$2", `'${FUNIL_2}'`).replaceAll("$3::text[]", preservar) + ";",
     );
   beforeAll(() => {
+    // (29/12/2026) datas RELATIVAS: a varredura só olha passagens dos últimos 30 dias (reconciliar-followup-sql.ts), e a
+    // data fixa 2026-11-21 saiu da janela em 21/12 (bomba-relógio). A passagem é 7 dias atrás; as tarefas 'de antes', 2 h antes dela.
     sql(`insert into public.crm_leads (id, organization_id, pipeline_id, stage_id, title, esteira_passou_em, source_metadata)
-           values ('${LP}', '${GOV_ORG}', '${FUNIL_2}', '${ETAPA_2}', 'Passou 0647', '2026-11-21T12:00:00Z',
-                   '{"passagem":{"em":"2026-11-21T12:00:00.000Z","venceu_72h":true}}'::jsonb),
-                  ('${LJ}', '${GOV_ORG}', '${FUNIL_2}', '${ETAPA_2}', 'Juntado 0647', '2026-11-21T12:00:00Z', '{}'::jsonb)
+           select '${LP}'::uuid, '${GOV_ORG}'::uuid, '${FUNIL_2}'::uuid, '${ETAPA_2}'::uuid, 'Passou 0647', p.em,
+                  jsonb_build_object('passagem', jsonb_build_object('em', to_char(p.em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'venceu_72h', true))
+             from (select date_trunc('second', now() - interval '7 days') as em) p
+           union all
+           select '${LJ}'::uuid, '${GOV_ORG}'::uuid, '${FUNIL_2}'::uuid, '${ETAPA_2}'::uuid, 'Juntado 0647', p.em, '{}'::jsonb
+             from (select date_trunc('second', now() - interval '7 days') as em) p
            on conflict (id) do nothing;
-         insert into public.crm_tasks (id, organization_id, title, lead_id, assigned_to, due_date, status, source_kind, created_at) values
-           ('${T_ANTES}', '${GOV_ORG}', 'De antes', '${LP}', '${GOV_AGENT_B}', now(), 'pending', null, '2026-11-21T10:00:00Z'),
-           ('${T_DEPOIS}', '${GOV_ORG}', 'De depois', '${LP}', '${GOV_AGENT_B}', now(), 'pending', null, now()),
-           ('${T_PROMESSA}', '${GOV_ORG}', 'Promessa', '${LP}', '${GOV_AGENT_B}', now(), 'pending', 'promised_followup', '2026-11-21T10:00:00Z'),
-           ('${T_JUNTADO}', '${GOV_ORG}', 'Do juntado', '${LJ}', '${GOV_AGENT_B}', now(), 'pending', null, '2026-11-21T10:00:00Z')
+         insert into public.crm_tasks (id, organization_id, title, lead_id, assigned_to, due_date, status, source_kind, created_at)
+           select v.id::uuid, '${GOV_ORG}'::uuid, v.titulo, v.lead::uuid, '${GOV_AGENT_B}'::uuid, now(), 'pending', v.kind,
+                  case when v.antes then (select esteira_passou_em from public.crm_leads where id = '${LP}') - interval '2 hours' else now() end
+             from (values ('${T_ANTES}', 'De antes', '${LP}', null::text, true),
+                          ('${T_DEPOIS}', 'De depois', '${LP}', null::text, false),
+                          ('${T_PROMESSA}', 'Promessa', '${LP}', 'promised_followup', true),
+                          ('${T_JUNTADO}', 'Do juntado', '${LJ}', null::text, true)) as v(id, titulo, lead, kind, antes)
            on conflict (id) do nothing;`);
   });
 
